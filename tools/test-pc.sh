@@ -32,12 +32,13 @@ wait_for() {   # wait_for SECONDS WHAT TEST…
 status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
 page_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/" 2>/dev/null | grep -q "Emkay Home"; }
 fetching() { status | grep -q '"step": "house"'; }
-house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" > /dev/null 2>&1; }
+house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" 2>/dev/null | python3 -c 'import json, sys; json.load(sys.stdin)'; }
 failed() { status | grep -q '"failed": true'; }
 
 wait_for 300 "the getting-ready page answers" page_up
 wait_for 600 "the first boot is fetching Emkay Home" fetching
 if [ "$FULL" = --full ]; then
   wait_for 3600 "the house answers" house_up
+  echo "the house says: $(curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info")"
 fi
 ! failed || { echo "✗ the first boot says it failed"; status; exit 1; }
