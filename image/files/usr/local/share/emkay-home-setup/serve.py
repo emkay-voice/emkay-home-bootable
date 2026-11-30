@@ -1,7 +1,7 @@
 """The "getting ready" page on port 80 while Emkay Home is set up.
 
-Every address gives the page (index.html); /status gives how far the first
-boot is (/run/emkay-home-setup.json, written by emkay-home-firstboot), and
+Every address gives the page (index.html) – but /api/…, the house's own,
+which isn't there yet; /status gives how far the first boot is (/run/emkay-home-setup.json, written by emkay-home-firstboot), and
 /icon.svg the house. Nothing else, and nothing from the outside world.
 """
 import http.server
@@ -15,6 +15,10 @@ STATUS = Path("/run/emkay-home-setup.json")
 class Page(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path.startswith("/api/"):
+            # the house's own addresses: not here yet (the page and the test ask them)
+            self.send_error(404)
+            return
         if path == "/status":
             try:
                 body, kind = STATUS.read_bytes(), "application/json"
