@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Boot the PC image in QEMU and watch its first boot from outside, as a
+# browser on the network would: the "getting ready" page must answer on
+# port 80 and get to fetching Emkay Home. With --full it waits until the
+# house itself answers (Emkay Home's /api/info), which pulls a few GB.
+#
+#   tools/test-pc.sh out/emkay-home-dev-pc.img.xz [--full]
+set -euo pipefail
+IMG="${1:?the .img.xz}"; FULL="${2:-}"
+WORK="$(mktemp -d)"; PORT=18080
+trap 'kill "$QEMU" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+xz -dc "$IMG" > "$WORK/disk.raw"
+truncate -s 24G "$WORK/disk.raw"                 # a bigger "stick": the first boot grows into it
+OVMF=$(ls /usr/share/OVMF/OVMF_CODE.fd /usr/share/ovmf/OVMF.fd /usr/share/edk2/ovmf/OVMF_CODE.fd 2>/dev/null | head -1 || true)
+KVM=""; [ -w /dev/kvm ] && KVM="-enable-kvm -cpu host"
+# shellcheck disable=SC2086
+qemu-system-x86_64 $KVM -m 4096 -smp 4 ${OVMF:+-bios "$OVMF"} \
+  -drive "file=$WORK/disk.raw,format=raw,if=virtio" \
+  -nic "user,model=virtio-net-pci,hostfwd=tcp::$PORT-:80" \
+  -display none -serial "file:$WORK/serial.log" &
+QEMU=$!
+
+wait_for() {   # wait_for SECONDS WHAT TEST…
+  local until=$((SECONDS + $1)) what="$2"; shift 2
+  while [ $SECONDS -lt $until ]; do
+    if "$@"; then echo "✓ $what (after ${SECONDS}s)"; return 0; fi
+    kill -0 "$QEMU" 2>/dev/null || { echo "✗ QEMU stopped"; break; }
+    sleep 5
+  done
+  echo "✗ $what"; echo "--- serial"; tail -60 "$WORK/serial.log" | sed 's/\x1b\[[0-9;]*m//g'; return 1
+}
+status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
+page_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/" 2>/dev/null | grep -q "Emkay Home"; }
+fetching() { status | grep -q '"step": "house"'; }
+house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" > /dev/null 2>&1; }
+failed() { status | grep -q '"failed": true'; }
+
+wait_for 300 "the getting-ready page answers" page_up
+wait_for 600 "the first boot is fetching Emkay Home" fetching
+if [ "$FULL" = --full ]; then
+  wait_for 3600 "the house answers" house_up
+fi
+! failed || { echo "✗ the first boot says it failed"; status; exit 1; }

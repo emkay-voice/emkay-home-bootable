@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emkay Home</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<style>
+  :root { color-scheme: light dark; --bg: #f6f6f4; --fg: #161616; --dim: #6b6b6b; --line: #e2e2de; --ok: #2f9e5c; --bad: #c2453b; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111; --fg: #f2f2f2; --dim: #9a9a9a; --line: #2a2a2a; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--bg); color: var(--fg);
+         font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: min(30rem, 92vw); text-align: center; }
+  img { width: 96px; height: 96px; border-radius: 22px; }
+  h1 { font-size: 1.5rem; margin: 1rem 0 .25rem; }
+  .lead { color: var(--dim); margin: 0 0 1.75rem; }
+  ol { list-style: none; padding: 0; margin: 0 auto; text-align: left; border-top: 1px solid var(--line); }
+  li { display: flex; gap: .75rem; align-items: flex-start; padding: .8rem .25rem; border-bottom: 1px solid var(--line); color: var(--dim); }
+  li .mark { flex: none; width: 1.4rem; height: 1.4rem; display: grid; place-items: center; font-weight: 700; }
+  li.now { color: var(--fg); }
+  li.done .mark { color: var(--ok); }
+  li.now .mark::before { content: ""; width: 1rem; height: 1rem; border: 2px solid var(--line); border-top-color: var(--fg);
+                         border-radius: 50%; animation: spin 1s linear infinite; }
+  li.bad { color: var(--bad); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .note { color: var(--dim); font-size: .9rem; margin-top: 1.5rem; }
+  .bad-note { color: var(--bad); }
+  code { font-size: .85em; }
+</style>
+</head>
+<body>
+<main>
+  <img src="/icon.svg" alt="">
+  <h1 data-t="title"></h1>
+  <p class="lead" data-t="lead"></p>
+  <ol>
+    <li id="network"><span class="mark"></span><span data-t="network"></span></li>
+    <li id="system"><span class="mark"></span><span data-t="system"></span></li>
+    <li id="house"><span class="mark"></span><span data-t="house"></span></li>
+    <li id="starting"><span class="mark"></span><span data-t="starting"></span></li>
+  </ol>
+  <p class="note" id="note" data-t="note"></p>
+</main>
+<script>
+// "Getting ready" while the first boot sets up the house (emkay-home-firstboot).
+// It asks /status every few seconds; when this page has gone and the house
+// answers at the same address, it opens the house.
+const TEXTS = {
+  en: { title: "Emkay Home is getting ready", lead: "This machine is becoming your house. Leave it on – this page moves on by itself.",
+        network: "Connecting to the internet", system: "Getting the machine ready", house: "Fetching OpenVoiceOS and Emkay Home – the first time takes a while",
+        starting: "Starting the house", note: "You can close this page and come back to emkay-home.local later.",
+        failed: "Something went wrong here. It tries again in a minute – or restart the machine. What happened is in /var/log/emkay-home-firstboot.log." },
+  da: { title: "Emkay Home gør sig klar", lead: "Den her maskine er ved at blive dit hus. Lad den stå tændt – siden går selv videre.",
+        network: "Forbinder til internettet", system: "Gør maskinen klar", house: "Henter OpenVoiceOS og Emkay Home – første gang tager det et stykke tid",
+        starting: "Starter huset", note: "Du kan lukke siden og komme tilbage til emkay-home.local senere.",
+        failed: "Noget gik galt her. Den prøver igen om et minut – eller genstart maskinen. Hvad der skete, står i /var/log/emkay-home-firstboot.log." },
+  de: { title: "Emkay Home macht sich bereit", lead: "Dieser Rechner wird gerade zu deinem Haus. Lass ihn an – die Seite geht von selbst weiter.",
+        network: "Verbinde mit dem Internet", system: "Mache den Rechner bereit", house: "Hole OpenVoiceOS und Emkay Home – beim ersten Mal dauert das eine Weile",
+        starting: "Starte das Haus", note: "Du kannst die Seite schließen und später zu emkay-home.local zurückkommen.",
+        failed: "Hier ist etwas schiefgegangen. Es wird in einer Minute erneut versucht – oder starte den Rechner neu. Was passiert ist, steht in /var/log/emkay-home-firstboot.log." },
+  nl: { title: "Emkay Home maakt zich klaar", lead: "Deze machine wordt je huis. Laat hem aan staan – deze pagina gaat vanzelf verder.",
+        network: "Verbinden met internet", system: "De machine klaarmaken", house: "OpenVoiceOS en Emkay Home ophalen – de eerste keer duurt dat even",
+        starting: "Het huis starten", note: "Je kunt deze pagina sluiten en later terugkomen op emkay-home.local.",
+        failed: "Hier ging iets mis. Over een minuut probeert hij het opnieuw – of start de machine opnieuw. Wat er gebeurde staat in /var/log/emkay-home-firstboot.log." },
+  fr: { title: "Emkay Home se prépare", lead: "Cette machine devient ta maison. Laisse-la allumée – la page avance toute seule.",
+        network: "Connexion à Internet", system: "Préparation de la machine", house: "Récupération d’OpenVoiceOS et d’Emkay Home – la première fois prend un moment",
+        starting: "Démarrage de la maison", note: "Tu peux fermer cette page et revenir plus tard sur emkay-home.local.",
+        failed: "Quelque chose s’est mal passé ici. Nouvel essai dans une minute – ou redémarre la machine. Les détails sont dans /var/log/emkay-home-firstboot.log." },
+  es: { title: "Emkay Home se está preparando", lead: "Esta máquina se está convirtiendo en tu casa. Déjala encendida: la página avanza sola.",
+        network: "Conectando a internet", system: "Preparando la máquina", house: "Descargando OpenVoiceOS y Emkay Home: la primera vez tarda un rato",
+        starting: "Arrancando la casa", note: "Puedes cerrar esta página y volver a emkay-home.local más tarde.",
+        failed: "Algo salió mal aquí. Lo vuelve a intentar en un minuto, o reinicia la máquina. Lo que pasó está en /var/log/emkay-home-firstboot.log." },
+  it: { title: "Emkay Home si sta preparando", lead: "Questa macchina sta diventando la tua casa. Lasciala accesa: la pagina va avanti da sola.",
+        network: "Connessione a internet", system: "Preparazione della macchina", house: "Scarico OpenVoiceOS ed Emkay Home: la prima volta ci vuole un po’",
+        starting: "Avvio della casa", note: "Puoi chiudere questa pagina e tornare su emkay-home.local più tardi.",
+        failed: "Qui qualcosa è andato storto. Riprova tra un minuto, oppure riavvia la macchina. Cosa è successo è in /var/log/emkay-home-firstboot.log." },
+  "pt-BR": { title: "O Emkay Home está se preparando", lead: "Esta máquina está virando a sua casa. Deixe ligada – a página avança sozinha.",
+        network: "Conectando à internet", system: "Preparando a máquina", house: "Baixando o OpenVoiceOS e o Emkay Home – na primeira vez demora um pouco",
+        starting: "Iniciando a casa", note: "Você pode fechar esta página e voltar a emkay-home.local depois.",
+        failed: "Algo deu errado aqui. Ele tenta de novo em um minuto – ou reinicie a máquina. O que aconteceu está em /var/log/emkay-home-firstboot.log." },
+  pt: { title: "O Emkay Home está a preparar-se", lead: "Esta máquina está a tornar-se a tua casa. Deixa-a ligada – a página avança sozinha.",
+        network: "A ligar à internet", system: "A preparar a máquina", house: "A descarregar o OpenVoiceOS e o Emkay Home – da primeira vez demora um pouco",
+        starting: "A iniciar a casa", note: "Podes fechar esta página e voltar a emkay-home.local mais tarde.",
+        failed: "Algo correu mal aqui. Tenta de novo daqui a um minuto – ou reinicia a máquina. O que aconteceu está em /var/log/emkay-home-firstboot.log." },
+  ca: { title: "L’Emkay Home s’està preparant", lead: "Aquesta màquina s’està convertint en casa teva. Deixa-la encesa: la pàgina avança sola.",
+        network: "Connectant a internet", system: "Preparant la màquina", house: "Baixant OpenVoiceOS i Emkay Home: la primera vegada triga una estona",
+        starting: "Engegant la casa", note: "Pots tancar aquesta pàgina i tornar a emkay-home.local més tard.",
+        failed: "Alguna cosa ha anat malament aquí. Ho torna a provar d’aquí a un minut, o reinicia la màquina. El que ha passat és a /var/log/emkay-home-firstboot.log." },
+  gl: { title: "O Emkay Home estase preparando", lead: "Esta máquina estase convertendo na túa casa. Déixaa acesa: a páxina avanza soa.",
+        network: "Conectando a internet", system: "Preparando a máquina", house: "Descargando OpenVoiceOS e Emkay Home: a primeira vez tarda un anaco",
+        starting: "Arrincando a casa", note: "Podes pechar esta páxina e volver a emkay-home.local máis tarde.",
+        failed: "Algo foi mal aquí. Téntao de novo nun minuto, ou reinicia a máquina. O que pasou está en /var/log/emkay-home-firstboot.log." },
+  eu: { title: "Emkay Home prestatzen ari da", lead: "Makina hau zure etxe bihurtzen ari da. Utzi piztuta: orria bera joango da aurrera.",
+        network: "Internetera konektatzen", system: "Makina prestatzen", house: "OpenVoiceOS eta Emkay Home deskargatzen: lehen aldian denbora pixka bat behar da",
+        starting: "Etxea abiarazten", note: "Orri hau itxi eta geroago emkay-home.local-era itzul zaitezke.",
+        failed: "Zerbait gaizki joan da hemen. Minutu batean berriro saiatuko da, edo berrabiarazi makina. Gertatutakoa /var/log/emkay-home-firstboot.log fitxategian dago." },
+};
+const want = (navigator.languages || [navigator.language || "en"]).map((l) => l.toLowerCase());
+const lang = want.map((l) => (l === "pt-br" ? "pt-BR" : l.split("-")[0])).find((l) => TEXTS[l]) || "en";
+const T = { ...TEXTS.en, ...TEXTS[lang] };
+document.documentElement.lang = lang;
+document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = T[el.dataset.t]; });
+
+const STEPS = ["network", "system", "house", "starting"];
+function show(step, failed) {
+  const at = STEPS.indexOf(step);
+  STEPS.forEach((s, i) => {
+    const li = document.getElementById(s);
+    li.className = i < at ? "done" : i === at ? (failed ? "bad" : "now") : "";
+    li.querySelector(".mark").textContent = i < at ? "✓" : i === at && failed ? "!" : "";
+  });
+  const note = document.getElementById("note");
+  note.textContent = failed ? T.failed : T.note;
+  note.className = failed ? "note bad-note" : "note";
+}
+
+let gone = false;
+async function tick() {
+  try {
+    const r = await fetch("/status", { cache: "no-store" });
+    const s = await r.json();
+    if (s.step) { show(s.step, s.failed); gone = false; }
+    else throw new Error("not the setup page");
+  } catch {
+    // the page has gone: the house is starting – open it when it answers
+    show("starting", false);
+    if (gone) {
+      try { const r = await fetch("/api/info", { cache: "no-store" }); if (r.ok) { location.replace("/"); return; } } catch {}
+    }
+    gone = true;
+  }
+  setTimeout(tick, 4000);
+}
+tick();
+</script>
+</body>
+</html>

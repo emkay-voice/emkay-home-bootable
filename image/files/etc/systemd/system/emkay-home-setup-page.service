@@ -1,0 +1,10 @@
+[Unit]
+Description=Emkay Home: the "getting ready" page while the house is set up
+ConditionPathExists=!/var/lib/emkay-home/installed
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/share/emkay-home-setup/serve.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

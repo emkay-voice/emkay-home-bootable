@@ -1,0 +1,91 @@
+# The ready-made Emkay Home images (emkay-voice/emkay-home#38):
+#   emkay-home-<version>-raspberry-pi.img.xz   Raspberry Pi 4 and 5 (Raspberry Pi OS Lite, 64-bit)
+#   emkay-home-<version>-pc.img.xz             a PC or a VM, BIOS and UEFI (Debian 13)
+# Each is the distribution's own image with Emkay Home's first boot put in
+# (tools/customize.py, no root). The PC image is booted in QEMU, and its
+# first boot must get as far as fetching Emkay Home.
+#
+# A v* tag publishes a release with both images and their checksums; by hand
+# (workflow_dispatch) the images can go to the "dev" pre-release instead.
+# Pull requests build and test, and keep the images as workflow artifacts.
+name: build
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths-ignore: ["**/*.md"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "dev = replace the dev pre-release; artifact = workflow artifacts only"
+        type: choice
+        options: [artifact, dev]
+        default: artifact
+      ref:
+        description: "The emkay-home branch or tag the first boot installs"
+        default: main
+      full:
+        description: "Wait until the house answers in the PC test (pulls a few GB)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [pi, pc]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-utils qemu-system-x86 ovmf e2fsprogs xz-utils
+          # QEMU may use KVM here
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+      - name: Version
+        id: v
+        run: |
+          case "$GITHUB_REF" in refs/tags/v*) echo "version=${GITHUB_REF_NAME#v}" ;; *) echo "version=dev" ;; esac >> "$GITHUB_OUTPUT"
+      - name: Build
+        run: tools/build.sh ${{ matrix.kind }} ${{ steps.v.outputs.version }} ${{ inputs.ref || 'main' }}
+      - name: Boot it (PC)
+        if: matrix.kind == 'pc'
+        run: tools/test-pc.sh out/emkay-home-${{ steps.v.outputs.version }}-pc.img.xz ${{ inputs.full && '--full' || '' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.kind }}
+          path: out/
+          compression-level: 0
+
+  release:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'dev'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out && cat *.sha256 > SHA256SUMS.txt && rm *.sha256
+          if [ "${GITHUB_REF#refs/tags/v}" != "$GITHUB_REF" ]; then
+            gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --title "Emkay Home images $GITHUB_REF_NAME" \
+              --notes "Write the image for your machine to an SD card, a USB stick or a disk with Raspberry Pi Imager or balenaEtcher, start the machine, and open http://emkay-home.local. See the README." ./*
+          else
+            gh release delete dev -R "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+            gh release create dev -R "$GITHUB_REPOSITORY" --prerelease --target "$GITHUB_SHA" --title "Development images" \
+              --notes "Built from ${GITHUB_SHA::7}, installing emkay-home ${{ inputs.ref || 'main' }}. Not a release – for trying things out." ./*
+          fi

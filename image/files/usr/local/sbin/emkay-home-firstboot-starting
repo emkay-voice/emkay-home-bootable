@@ -1,0 +1,5 @@
+#!/bin/sh
+# Emkay Home's installer runs this just before the house starts
+# (EMKAY_HOME_BEFORE_START): the "getting ready" page gives port 80 to the
+# house. The page in the browser keeps asking, and finds the house there.
+systemctl stop emkay-home-setup-page
