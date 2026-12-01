@@ -10,8 +10,10 @@
 #   tools/test-pc.sh out/emkay-home-dev-pc.img.xz [--full | --usb]
 set -euo pipefail
 IMG="${1:?the .img.xz}"; FULL="${2:-}"
-WORK="$(mktemp -d)"; PORT=18080
-trap 'kill "$QEMU" 2>/dev/null || true; rm -rf "$WORK"' EXIT
+WORK="$(mktemp -d)"
+# a port nobody has – not even the QEMU of a test just before, still going away
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
+trap 'kill "$QEMU" 2>/dev/null && wait "$QEMU" 2>/dev/null; rm -rf "$WORK"' EXIT
 xz -dc "$IMG" > "$WORK/disk.raw"
 if [ "$FULL" = --usb ]; then
   truncate -s 24G "$WORK/inside.raw"            # the PC's own disk, empty
@@ -38,7 +40,8 @@ wait_for() {   # wait_for SECONDS WHAT TEST…
     kill -0 "$QEMU" 2>/dev/null || { echo "✗ QEMU stopped"; break; }
     sleep 5
   done
-  echo "✗ $what"; echo "--- serial"; tail -60 "$WORK/serial.log" | sed 's/\x1b\[[0-9;]*m//g'; return 1
+  echo "✗ $what"; echo "--- what the page says"; curl -sS -m 5 "http://127.0.0.1:$PORT/status" || true
+  echo; echo "--- serial"; grep -av "audit:" "$WORK/serial.log" | tail -80 | sed 's/\x1b\[[0-9;]*m//g'; return 1
 }
 status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
 page_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/" 2>/dev/null | grep -q "Emkay Home"; }
