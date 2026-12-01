@@ -28,13 +28,132 @@ echo "=== $(date -Is) first boot"
 status() { printf '{"step": "%s", "failed": %s, "image": "%s"}\n' "$1" "${2:-false}" "$IMAGE" > "$STATUS.new" && mv "$STATUS.new" "$STATUS"; }
 fail() { echo "!!! $*"; status "$STEP" true; exit 1; }
 
+# 0. On a PC started from a USB stick: run from the stick, or copy the house
+# to the PC's own disk first? The page asks (it lists the disks it may
+# copy to; the answer comes back in $CHOICE). Asked once, before anything is
+# installed, so the copy is the small, fresh image. After the copy the stick
+# is pulled out, and the PC restarts from its own disk – where this first
+# boot starts over, and asks nothing, as that disk isn't removable.
+CHOICE=/run/emkay-home-choice
+if [ "$IMAGE" = pc ] && [ ! -f /var/lib/emkay-home/stay ]; then
+  root=$(findmnt -no SOURCE /)
+  stick=$(lsblk -no PKNAME "$root")
+  if [ "$(lsblk -dno RM "/dev/$stick" | tr -d " ")" = 1 ] || [ "$(lsblk -dno TRAN "/dev/$stick" | tr -d " ")" = usb ]; then
+    # disks inside the PC, 16 GB or more, not the stick, not read-only
+    disks=$(lsblk -Jbd -o NAME,SIZE,RM,RO,TRAN,TYPE,MODEL | python3 -c '
+import json, sys
+stick = sys.argv[1]
+ok = [d for d in json.load(sys.stdin)["blockdevices"]
+      if d["type"] == "disk" and d["name"] != stick and int(d["size"]) >= 16e9
+      and not d["rm"] in (True, "1") and not d["ro"] in (True, "1") and d.get("tran") != "usb"]
+print(", ".join(json.dumps({"name": d["name"], "size": int(d["size"]), "model": (d.get("model") or "").strip()}) for d in ok))' "$stick")
+    if [ -n "$disks" ]; then
+      STEP=choose
+      rm -f "$CHOICE"
+      printf '{"step": "choose", "failed": false, "image": "%s", "disks": [%s]}\n' "$IMAGE" "$disks" > "$STATUS"
+      echo "started from /dev/$stick: asking where the house should live ($disks)"
+      until [ -f "$CHOICE" ]; do sleep 2; done
+      target=$(cat "$CHOICE")
+      if [ -z "$target" ]; then
+        echo "staying on the stick"
+        mkdir -p /var/lib/emkay-home && touch /var/lib/emkay-home/stay
+      elif printf '%s' "$disks" | grep -q "\"name\": \"$target\""; then
+        STEP=copying; status copying
+        # the image's own size: to the end of its last partition, and GPT's backup
+        end=$(partx -g -o END "/dev/$stick" | sort -n | tail -1)
+        bytes=$(( (end + 2048) * 512 ))
+        echo "copying $bytes bytes from /dev/$stick to /dev/$target"
+        sync
+        # nothing may change on the stick while it is copied (frozen, and read past the
+        # page cache, straight from the stick); nothing here writes to it meanwhile
+        fsfreeze -f /
+        dd if="/dev/$stick" of="/dev/$target" bs=4M count="$bytes" iflag=count_bytes,direct oflag=direct conv=fsync status=none 2> /run/emkay-home-copy.log
+        rc=$?
+        fsfreeze -u /
+        [ "$rc" = 0 ] || fail "copying to /dev/$target: $(cat /run/emkay-home-copy.log)"
+        status copied
+        echo "copied: waiting for the stick to be pulled out, then restarting from /dev/$target"
+        while [ -e "/sys/block/$stick" ]; do sleep 1; done
+        # the stick – and with it this system's own disk – is gone: restart straight away
+        echo 1 > /proc/sys/kernel/sysrq
+        echo b > /proc/sysrq-trigger
+      else
+        echo "asked to copy to $target, which isn't offered: staying"
+      fi
+    fi
+  fi
+fi
+
 # 1. The internet: the house fetches OpenVoiceOS and Emkay Home once.
 STEP=network; status network
-for _ in $(seq 1 120); do
-  curl -fsS -o /dev/null --max-time 10 https://raw.githubusercontent.com/ && break
-  sleep 5
-done
-curl -fsS -o /dev/null --max-time 10 https://raw.githubusercontent.com/ || fail "no internet"
+online() { curl -fsS -o /dev/null --max-time 10 https://raw.githubusercontent.com/; }
+wait_online() {   # wait_online SECONDS
+  local until=$((SECONDS + $1))
+  while [ $SECONDS -lt "$until" ]; do online && return 0; sleep 5; done
+  return 1
+}
+
+# A Raspberry Pi with neither a cable nor Wi-Fi set up in Imager: it opens a
+# Wi-Fi of its own, "Emkay Home setup", and the page there (any address –
+# a phone shows it by itself as the network's sign-in page) lists the
+# networks it can see. The one chosen is joined; if that doesn't reach the
+# internet, the page says so and asks again.
+WIFI=/run/emkay-home-wifi
+wifi_setup() {
+  local country networks
+  # Wi-Fi stays blocked on a Pi until a country is set: take the time zone's
+  country=$(raspi-config nonint get_wifi_country 2> /dev/null)
+  if [ -z "$country" ]; then
+    country=$(awk -v tz="$(cat /etc/timezone 2> /dev/null || timedatectl show -p Timezone --value)" '$3 == tz { print $1; exit }' /usr/share/zoneinfo/zone.tab)
+    raspi-config nonint do_wifi_country "${country:-GB}" || true
+  fi
+  rfkill unblock wifi
+  # every name resolves to the Pi while the setup Wi-Fi is up: the sign-in page
+  mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+  echo "address=/#/10.42.0.1" > /etc/NetworkManager/dnsmasq-shared.d/emkay-home-setup.conf
+  local error=false
+  while :; do
+    networks=$(nmcli -t -f SSID,SIGNAL,SECURITY device wifi list --rescan yes 2> /dev/null | python3 -c '
+import json, sys
+seen = {}
+for line in sys.stdin:
+    ssid, signal, security = (line.rstrip("\n").replace("\\:", "\0").split(":") + ["", ""])[:3]
+    ssid = ssid.replace("\0", ":")
+    if ssid and (ssid not in seen or int(signal or 0) > seen[ssid]["signal"]):
+        seen[ssid] = {"ssid": ssid, "signal": int(signal or 0), "open": security in ("", "--")}
+print(json.dumps(sorted(seen.values(), key=lambda n: -n["signal"])[:20]))')
+    printf '{"step": "wifi", "failed": false, "error": %s, "image": "%s", "networks": %s}\n' "$error" "$IMAGE" "${networks:-[]}" > "$STATUS"
+    rm -f "$WIFI"
+    nmcli connection delete emkay-home-setup > /dev/null 2>&1
+    nmcli connection add type wifi ifname wlan0 con-name emkay-home-setup autoconnect no ssid "Emkay Home setup" \
+      802-11-wireless.mode ap ipv4.method shared ipv4.addresses 10.42.0.1/24 > /dev/null
+    nmcli connection up emkay-home-setup || { sleep 30; continue; }
+    echo "the setup Wi-Fi is up: waiting for a network to join"
+    until [ -f "$WIFI" ]; do sleep 2; done
+    nmcli connection down emkay-home-setup
+    nmcli connection delete emkay-home-setup > /dev/null
+    STEP=network; status network
+    if python3 -c 'import json, subprocess, sys
+w = json.load(open(sys.argv[1]))
+args = ["nmcli", "device", "wifi", "connect", w["ssid"], "ifname", "wlan0"] + (["password", w["password"]] if w.get("password") else [])
+sys.exit(subprocess.run(args).returncode)' "$WIFI" && wait_online 60; then
+      echo "joined $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ssid"])' "$WIFI")"
+      rm -f "$WIFI" /etc/NetworkManager/dnsmasq-shared.d/emkay-home-setup.conf
+      return 0
+    fi
+    echo "that network didn't reach the internet: asking again"
+    error=true
+  done
+}
+
+if ! wait_online 90; then
+  carrier=$(cat /sys/class/net/eth0/carrier 2> /dev/null || echo 0)
+  if [ "$IMAGE" = pi ] && [ "$carrier" != 1 ] && [ -d /sys/class/net/wlan0 ] && command -v nmcli > /dev/null; then
+    STEP=wifi
+    wifi_setup
+  fi
+fi
+wait_online 600 || fail "no internet"
 
 # 2. The system: on a PC, the disk is grown to all of the stick or disk it
 # was written to (a Pi does that by itself), and the house gets its name on

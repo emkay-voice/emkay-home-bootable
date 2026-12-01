@@ -3,7 +3,8 @@
 #   emkay-home-<version>-pc.img.xz             a PC or a VM, BIOS and UEFI (Debian 13)
 # Each is the distribution's own image with Emkay Home's first boot put in
 # (tools/customize.py, no root). The PC image is booted in QEMU, and its
-# first boot must get as far as fetching Emkay Home.
+# first boot must get as far as fetching Emkay Home – once from a disk, and
+# once from a USB stick that copies itself to the disk inside the PC.
 #
 # A v* tag publishes a release with both images and their checksums; by hand
 # (workflow_dispatch) the images can go to the "dev" pre-release instead.
@@ -59,6 +60,9 @@ jobs:
       - name: Boot it (PC)
         if: matrix.kind == 'pc'
         run: tools/test-pc.sh out/emkay-home-${{ steps.v.outputs.version }}-pc.img.xz ${{ inputs.full && '--full' || '' }}
+      - name: Boot it from a USB stick, and copy it to the disk inside (PC)
+        if: matrix.kind == 'pc'
+        run: tools/test-pc.sh out/emkay-home-${{ steps.v.outputs.version }}-pc.img.xz --usb
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.kind }}
