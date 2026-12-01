@@ -42,7 +42,7 @@ wait_for() {   # wait_for SECONDS WHAT TEST…
 }
 status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
 page_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/" 2>/dev/null | grep -q "Emkay Home"; }
-fetching() { status | grep -q '"step": "house"'; }
+fetching() { status | grep -q '"step": "house"' || house_up; }   # or done already: a fast runner is a house in seconds
 house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" 2>/dev/null | python3 -c 'import json, sys; json.load(sys.stdin)'; }
 failed() { status | grep -q '"failed": true'; }
 
