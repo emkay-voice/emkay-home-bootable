@@ -38,6 +38,9 @@ page that shows how far it has got. Get them from the
 2. When Imager asks about **OS customisation**, set your Wi-Fi (or use a
    cable), a user and password, and your time zone. Leave the hostname as
    **emkay-home** – that is the address you'll open.
+   Forgot the Wi-Fi? Then the Pi opens a Wi-Fi of its own, **Emkay Home
+   setup**: join it with your phone, and its sign-in page lets you pick your
+   own Wi-Fi.
 3. Put the card in the Pi and turn it on.
 
 ## PC or VM
@@ -53,8 +56,10 @@ For a VM: give it the image as its disk (Proxmox: `qm importdisk`), 4 GB of
 memory or more, and a bigger disk than the image – the first boot grows into
 all of it.
 
-A stick is fine to try it out; for a house that is always on, a disk or SSD
-lasts longer.
+Started from a USB stick in a PC with a disk inside? The first page asks
+where the house should live: on the stick, or **copied to the PC's own
+disk** (everything on it is erased). After the copy, pull out the stick –
+the PC restarts from its disk by itself.
 
 ## Then
 
@@ -75,7 +80,9 @@ page, or `emkay-home update` on the machine.
 ## What's inside
 
 - [`image/files/`](image/files) – what goes into the image:
-  - `emkay-home-firstboot` (and its service) – waits for the internet, grows
+  - `emkay-home-firstboot` (and its service) – on a PC started from a USB
+    stick, asks whether to copy itself to the PC's own disk first; on a Pi
+    without a network, opens the setup Wi-Fi; waits for the internet, grows
     the disk on a PC, and runs
     [Emkay Home's installer](https://github.com/emkay-voice/emkay-home/blob/main/install/home.sh)
     with ports 80 and 443. It tries again a minute later, and at every boot,
@@ -100,13 +107,6 @@ Build one yourself:
 tools/build.sh pc          # or: pi   -> out/emkay-home-dev-….img.xz
 tools/test-pc.sh out/emkay-home-dev-pc.img.xz
 ```
-
-## Not yet
-
-- A hotspot to choose the Wi-Fi from the phone, for a Pi set up without Wi-Fi
-  in Imager.
-- An installer on the PC image that copies itself from the stick to the
-  machine's own disk.
 
 ## License
 

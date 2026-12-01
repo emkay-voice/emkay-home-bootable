@@ -27,6 +27,16 @@
   .note { color: var(--dim); font-size: .9rem; margin-top: 1.5rem; }
   .bad-note { color: var(--bad); }
   code { font-size: .85em; }
+  h2 { font-size: 1.15rem; margin: 0 0 .25rem; }
+  #ask { text-align: left; }
+  .choice { display: block; width: 100%; margin: .6rem 0 0; padding: .8rem 1rem; border-radius: 12px; border: 0;
+            background: #22a7f0; color: #fff; font: inherit; cursor: pointer; text-align: left; }
+  .choice.quiet { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .choice small { display: block; opacity: .8; font-size: .85em; }
+  [hidden] { display: none !important; }
+  #wifi { text-align: left; }
+  #wifi input { display: block; width: 100%; margin: .6rem 0 0; padding: .75rem 1rem; border-radius: 12px;
+                border: 1px solid var(--line); background: transparent; color: var(--fg); font: inherit; }
 </style>
 </head>
 <body>
@@ -40,6 +50,31 @@
     <li id="house"><span class="mark"></span><span data-t="house"></span></li>
     <li id="starting"><span class="mark"></span><span data-t="starting"></span></li>
   </ol>
+  <!-- On a PC started from a USB stick: run from it, or copy to the PC's own disk -->
+  <section id="ask" hidden>
+    <h2 data-t="choose_h"></h2>
+    <p class="note" data-t="choose_p"></p>
+    <div id="disks"></div>
+    <button class="choice quiet" id="stay" data-t="choose_stay"></button>
+    <div id="sure" hidden>
+      <p class="bad-note" id="sure-text"></p>
+      <button class="choice" id="yes" data-t="choose_yes"></button>
+      <button class="choice quiet" id="back" data-t="choose_back"></button>
+    </div>
+  </section>
+  <!-- A Raspberry Pi without a network: which Wi-Fi should it join? -->
+  <section id="wifi" hidden>
+    <h2 data-t="wifi_h"></h2>
+    <p class="note" data-t="wifi_p"></p>
+    <p class="bad-note" id="wifi-bad" data-t="wifi_bad" hidden></p>
+    <div id="networks"></div>
+    <div id="join" hidden>
+      <input id="ssid" autocomplete="off" data-t-ph="wifi_name">
+      <input id="pw" type="password" autocomplete="off" data-t-ph="wifi_pw">
+      <button class="choice" id="connect" data-t="wifi_connect"></button>
+    </div>
+    <button class="choice quiet" id="other" data-t="wifi_other"></button>
+  </section>
   <p class="note" id="note" data-t="note"></p>
 </main>
 <script>
@@ -50,57 +85,58 @@ const TEXTS = {
   en: { title: "Emkay Home is getting ready", lead: "This machine is becoming your house. Leave it on – this page moves on by itself.",
         network: "Connecting to the internet", system: "Getting the machine ready", house: "Fetching OpenVoiceOS and Emkay Home – the first time takes a while",
         starting: "Starting the house", note: "You can close this page and come back to emkay-home.local later.",
-        failed: "Something went wrong here. It tries again in a minute – or restart the machine. What happened is in /var/log/emkay-home-firstboot.log." },
+        failed: "Something went wrong here. It tries again in a minute – or restart the machine. What happened is in /var/log/emkay-home-firstboot.log.", choose_h: "Where should the house live?", choose_p: "You started this PC from a USB stick. Emkay Home can run from the stick – or be copied to the disk inside the PC, which is faster and lasts longer.", choose_copy: "Copy to {0}", choose_stay: "Keep running from the USB stick", choose_sure: "Everything on {0} is erased. Copy Emkay Home to it?", choose_yes: "Yes, copy it", choose_back: "Back", copying: "Copying Emkay Home to the PC's own disk – a few minutes …", copied: "Done. Pull out the USB stick – the PC restarts from its own disk, and this page comes back by itself.", wifi_h: "Which Wi-Fi should the house use?", wifi_p: "The Raspberry Pi has no network yet. Pick your Wi-Fi – the Pi leaves this setup network and joins it.", wifi_bad: "That didn't reach the internet – check the password and try again.", wifi_name: "Network name", wifi_pw: "Password", wifi_connect: "Connect", wifi_other: "Another network …", wifi_joining: "Joining {0} … The Pi leaves this setup network now: connect your phone to your own Wi-Fi again and open http://emkay-home.local in a minute." },
   da: { title: "Emkay Home gør sig klar", lead: "Den her maskine er ved at blive dit hus. Lad den stå tændt – siden går selv videre.",
         network: "Forbinder til internettet", system: "Gør maskinen klar", house: "Henter OpenVoiceOS og Emkay Home – første gang tager det et stykke tid",
         starting: "Starter huset", note: "Du kan lukke siden og komme tilbage til emkay-home.local senere.",
-        failed: "Noget gik galt her. Den prøver igen om et minut – eller genstart maskinen. Hvad der skete, står i /var/log/emkay-home-firstboot.log." },
+        failed: "Noget gik galt her. Den prøver igen om et minut – eller genstart maskinen. Hvad der skete, står i /var/log/emkay-home-firstboot.log.", choose_h: "Hvor skal huset bo?", choose_p: "Du har startet pc'en fra en USB-nøgle. Emkay Home kan køre fra nøglen – eller kopieres til disken inde i pc'en, som er hurtigere og holder længere.", choose_copy: "Kopiér til {0}", choose_stay: "Bliv ved med at køre fra USB-nøglen", choose_sure: "Alt på {0} bliver slettet. Kopiér Emkay Home til den?", choose_yes: "Ja, kopiér", choose_back: "Tilbage", copying: "Kopierer Emkay Home til pc'ens egen disk – et par minutter …", copied: "Færdig. Tag USB-nøglen ud – pc'en genstarter fra sin egen disk, og siden kommer selv igen.", wifi_h: "Hvilket wi-fi skal huset bruge?", wifi_p: "Raspberry Pi'en har ikke noget netværk endnu. Vælg dit wi-fi – Pi'en forlader dette opsætningsnetværk og går på det.", wifi_bad: "Det nåede ikke internettet – tjek adgangskoden, og prøv igen.", wifi_name: "Netværkets navn", wifi_pw: "Adgangskode", wifi_connect: "Forbind", wifi_other: "Et andet netværk …", wifi_joining: "Går på {0} … Pi'en forlader opsætningsnetværket nu: sæt din telefon på dit eget wi-fi igen, og åbn http://emkay-home.local om et minut." },
   de: { title: "Emkay Home macht sich bereit", lead: "Dieser Rechner wird gerade zu deinem Haus. Lass ihn an – die Seite geht von selbst weiter.",
         network: "Verbinde mit dem Internet", system: "Mache den Rechner bereit", house: "Hole OpenVoiceOS und Emkay Home – beim ersten Mal dauert das eine Weile",
         starting: "Starte das Haus", note: "Du kannst die Seite schließen und später zu emkay-home.local zurückkommen.",
-        failed: "Hier ist etwas schiefgegangen. Es wird in einer Minute erneut versucht – oder starte den Rechner neu. Was passiert ist, steht in /var/log/emkay-home-firstboot.log." },
+        failed: "Hier ist etwas schiefgegangen. Es wird in einer Minute erneut versucht – oder starte den Rechner neu. Was passiert ist, steht in /var/log/emkay-home-firstboot.log.", choose_h: "Wo soll das Haus wohnen?", choose_p: "Du hast diesen PC von einem USB-Stick gestartet. Emkay Home kann vom Stick laufen – oder auf die Festplatte im PC kopiert werden, die schneller ist und länger hält.", choose_copy: "Auf {0} kopieren", choose_stay: "Weiter vom USB-Stick laufen", choose_sure: "Alles auf {0} wird gelöscht. Emkay Home dorthin kopieren?", choose_yes: "Ja, kopieren", choose_back: "Zurück", copying: "Emkay Home wird auf die Festplatte des PCs kopiert – ein paar Minuten …", copied: "Fertig. Zieh den USB-Stick ab – der PC startet von seiner eigenen Festplatte neu, und diese Seite kommt von selbst wieder.", wifi_h: "Welches WLAN soll das Haus nutzen?", wifi_p: "Der Raspberry Pi hat noch kein Netzwerk. Wähl dein WLAN – der Pi verlässt dieses Einrichtungsnetz und verbindet sich damit.", wifi_bad: "Das hat das Internet nicht erreicht – prüf das Passwort und versuch es noch einmal.", wifi_name: "Netzwerkname", wifi_pw: "Passwort", wifi_connect: "Verbinden", wifi_other: "Ein anderes Netzwerk …", wifi_joining: "Verbinde mit {0} … Der Pi verlässt jetzt das Einrichtungsnetz: verbinde dein Handy wieder mit deinem WLAN und öffne in einer Minute http://emkay-home.local." },
   nl: { title: "Emkay Home maakt zich klaar", lead: "Deze machine wordt je huis. Laat hem aan staan – deze pagina gaat vanzelf verder.",
         network: "Verbinden met internet", system: "De machine klaarmaken", house: "OpenVoiceOS en Emkay Home ophalen – de eerste keer duurt dat even",
         starting: "Het huis starten", note: "Je kunt deze pagina sluiten en later terugkomen op emkay-home.local.",
-        failed: "Hier ging iets mis. Over een minuut probeert hij het opnieuw – of start de machine opnieuw. Wat er gebeurde staat in /var/log/emkay-home-firstboot.log." },
+        failed: "Hier ging iets mis. Over een minuut probeert hij het opnieuw – of start de machine opnieuw. Wat er gebeurde staat in /var/log/emkay-home-firstboot.log.", choose_h: "Waar moet het huis wonen?", choose_p: "Je hebt deze pc van een USB-stick gestart. Emkay Home kan van de stick draaien – of naar de schijf in de pc gekopieerd worden, die sneller is en langer meegaat.", choose_copy: "Kopieer naar {0}", choose_stay: "Blijf van de USB-stick draaien", choose_sure: "Alles op {0} wordt gewist. Emkay Home erheen kopiëren?", choose_yes: "Ja, kopiëren", choose_back: "Terug", copying: "Emkay Home wordt naar de schijf van de pc gekopieerd – een paar minuten …", copied: "Klaar. Haal de USB-stick eruit – de pc start opnieuw van zijn eigen schijf, en deze pagina komt vanzelf terug.", wifi_h: "Welke wifi moet het huis gebruiken?", wifi_p: "De Raspberry Pi heeft nog geen netwerk. Kies je wifi – de Pi verlaat dit instelnetwerk en maakt er verbinding mee.", wifi_bad: "Dat bereikte internet niet – controleer het wachtwoord en probeer het opnieuw.", wifi_name: "Netwerknaam", wifi_pw: "Wachtwoord", wifi_connect: "Verbinden", wifi_other: "Een ander netwerk …", wifi_joining: "Verbinden met {0} … De Pi verlaat nu het instelnetwerk: zet je telefoon weer op je eigen wifi en open over een minuut http://emkay-home.local." },
   fr: { title: "Emkay Home se prépare", lead: "Cette machine devient ta maison. Laisse-la allumée – la page avance toute seule.",
         network: "Connexion à Internet", system: "Préparation de la machine", house: "Récupération d’OpenVoiceOS et d’Emkay Home – la première fois prend un moment",
         starting: "Démarrage de la maison", note: "Tu peux fermer cette page et revenir plus tard sur emkay-home.local.",
-        failed: "Quelque chose s’est mal passé ici. Nouvel essai dans une minute – ou redémarre la machine. Les détails sont dans /var/log/emkay-home-firstboot.log." },
+        failed: "Quelque chose s’est mal passé ici. Nouvel essai dans une minute – ou redémarre la machine. Les détails sont dans /var/log/emkay-home-firstboot.log.", choose_h: "Où la maison doit-elle vivre ?", choose_p: "Tu as démarré ce PC sur une clé USB. Emkay Home peut tourner depuis la clé – ou être copié sur le disque du PC, plus rapide et plus durable.", choose_copy: "Copier sur {0}", choose_stay: "Continuer depuis la clé USB", choose_sure: "Tout ce qui est sur {0} sera effacé. Y copier Emkay Home ?", choose_yes: "Oui, copier", choose_back: "Retour", copying: "Copie d’Emkay Home sur le disque du PC – quelques minutes …", copied: "C’est fait. Retire la clé USB – le PC redémarre sur son propre disque, et cette page revient toute seule.", wifi_h: "Quel Wi-Fi la maison doit-elle utiliser ?", wifi_p: "Le Raspberry Pi n’a pas encore de réseau. Choisis ton Wi-Fi – le Pi quitte ce réseau de configuration et s’y connecte.", wifi_bad: "Internet n’a pas été atteint – vérifie le mot de passe et réessaie.", wifi_name: "Nom du réseau", wifi_pw: "Mot de passe", wifi_connect: "Se connecter", wifi_other: "Un autre réseau …", wifi_joining: "Connexion à {0} … Le Pi quitte maintenant le réseau de configuration : reconnecte ton téléphone à ton Wi-Fi et ouvre http://emkay-home.local dans une minute." },
   es: { title: "Emkay Home se está preparando", lead: "Esta máquina se está convirtiendo en tu casa. Déjala encendida: la página avanza sola.",
         network: "Conectando a internet", system: "Preparando la máquina", house: "Descargando OpenVoiceOS y Emkay Home: la primera vez tarda un rato",
         starting: "Arrancando la casa", note: "Puedes cerrar esta página y volver a emkay-home.local más tarde.",
-        failed: "Algo salió mal aquí. Lo vuelve a intentar en un minuto, o reinicia la máquina. Lo que pasó está en /var/log/emkay-home-firstboot.log." },
+        failed: "Algo salió mal aquí. Lo vuelve a intentar en un minuto, o reinicia la máquina. Lo que pasó está en /var/log/emkay-home-firstboot.log.", choose_h: "¿Dónde debe vivir la casa?", choose_p: "Has arrancado este PC desde un USB. Emkay Home puede funcionar desde el USB, o copiarse al disco del PC, que es más rápido y dura más.", choose_copy: "Copiar a {0}", choose_stay: "Seguir desde el USB", choose_sure: "Se borrará todo lo que hay en {0}. ¿Copiar Emkay Home ahí?", choose_yes: "Sí, copiar", choose_back: "Atrás", copying: "Copiando Emkay Home al disco del PC: unos minutos …", copied: "Listo. Saca el USB: el PC se reinicia desde su propio disco y esta página vuelve sola.", wifi_h: "¿Qué wifi debe usar la casa?", wifi_p: "La Raspberry Pi aún no tiene red. Elige tu wifi: la Pi deja esta red de configuración y se conecta a la tuya.", wifi_bad: "No llegó a internet: revisa la contraseña y vuelve a intentarlo.", wifi_name: "Nombre de la red", wifi_pw: "Contraseña", wifi_connect: "Conectar", wifi_other: "Otra red …", wifi_joining: "Conectando a {0} … La Pi deja ahora la red de configuración: vuelve a conectar el móvil a tu wifi y abre http://emkay-home.local dentro de un minuto." },
   it: { title: "Emkay Home si sta preparando", lead: "Questa macchina sta diventando la tua casa. Lasciala accesa: la pagina va avanti da sola.",
         network: "Connessione a internet", system: "Preparazione della macchina", house: "Scarico OpenVoiceOS ed Emkay Home: la prima volta ci vuole un po’",
         starting: "Avvio della casa", note: "Puoi chiudere questa pagina e tornare su emkay-home.local più tardi.",
-        failed: "Qui qualcosa è andato storto. Riprova tra un minuto, oppure riavvia la macchina. Cosa è successo è in /var/log/emkay-home-firstboot.log." },
+        failed: "Qui qualcosa è andato storto. Riprova tra un minuto, oppure riavvia la macchina. Cosa è successo è in /var/log/emkay-home-firstboot.log.", choose_h: "Dove deve vivere la casa?", choose_p: "Hai avviato questo PC da una chiavetta USB. Emkay Home può girare dalla chiavetta, o essere copiato sul disco del PC, più veloce e più duraturo.", choose_copy: "Copia su {0}", choose_stay: "Continua dalla chiavetta USB", choose_sure: "Tutto ciò che c’è su {0} verrà cancellato. Copiarci Emkay Home?", choose_yes: "Sì, copia", choose_back: "Indietro", copying: "Copio Emkay Home sul disco del PC: qualche minuto …", copied: "Fatto. Togli la chiavetta USB: il PC si riavvia dal suo disco e questa pagina torna da sola.", wifi_h: "Quale Wi-Fi deve usare la casa?", wifi_p: "Il Raspberry Pi non ha ancora una rete. Scegli il tuo Wi-Fi: il Pi lascia questa rete di configurazione e si collega alla tua.", wifi_bad: "Internet non è stato raggiunto: controlla la password e riprova.", wifi_name: "Nome della rete", wifi_pw: "Password", wifi_connect: "Connetti", wifi_other: "Un’altra rete …", wifi_joining: "Mi collego a {0} … Il Pi ora lascia la rete di configurazione: ricollega il telefono al tuo Wi-Fi e apri http://emkay-home.local tra un minuto." },
   "pt-BR": { title: "O Emkay Home está se preparando", lead: "Esta máquina está virando a sua casa. Deixe ligada – a página avança sozinha.",
         network: "Conectando à internet", system: "Preparando a máquina", house: "Baixando o OpenVoiceOS e o Emkay Home – na primeira vez demora um pouco",
         starting: "Iniciando a casa", note: "Você pode fechar esta página e voltar a emkay-home.local depois.",
-        failed: "Algo deu errado aqui. Ele tenta de novo em um minuto – ou reinicie a máquina. O que aconteceu está em /var/log/emkay-home-firstboot.log." },
+        failed: "Algo deu errado aqui. Ele tenta de novo em um minuto – ou reinicie a máquina. O que aconteceu está em /var/log/emkay-home-firstboot.log.", choose_h: "Onde a casa deve morar?", choose_p: "Você ligou este PC por um pendrive. O Emkay Home pode rodar do pendrive – ou ser copiado para o disco do PC, mais rápido e que dura mais.", choose_copy: "Copiar para {0}", choose_stay: "Continuar rodando do pendrive", choose_sure: "Tudo em {0} será apagado. Copiar o Emkay Home para ele?", choose_yes: "Sim, copiar", choose_back: "Voltar", copying: "Copiando o Emkay Home para o disco do PC – alguns minutos …", copied: "Pronto. Tire o pendrive – o PC reinicia pelo próprio disco, e esta página volta sozinha.", wifi_h: "Qual Wi-Fi a casa deve usar?", wifi_p: "O Raspberry Pi ainda não tem rede. Escolha o seu Wi-Fi – o Pi sai desta rede de configuração e entra nela.", wifi_bad: "Não chegou à internet – confira a senha e tente de novo.", wifi_name: "Nome da rede", wifi_pw: "Senha", wifi_connect: "Conectar", wifi_other: "Outra rede …", wifi_joining: "Entrando em {0} … O Pi sai agora da rede de configuração: volte o celular para o seu Wi-Fi e abra http://emkay-home.local em um minuto." },
   pt: { title: "O Emkay Home está a preparar-se", lead: "Esta máquina está a tornar-se a tua casa. Deixa-a ligada – a página avança sozinha.",
         network: "A ligar à internet", system: "A preparar a máquina", house: "A descarregar o OpenVoiceOS e o Emkay Home – da primeira vez demora um pouco",
         starting: "A iniciar a casa", note: "Podes fechar esta página e voltar a emkay-home.local mais tarde.",
-        failed: "Algo correu mal aqui. Tenta de novo daqui a um minuto – ou reinicia a máquina. O que aconteceu está em /var/log/emkay-home-firstboot.log." },
+        failed: "Algo correu mal aqui. Tenta de novo daqui a um minuto – ou reinicia a máquina. O que aconteceu está em /var/log/emkay-home-firstboot.log.", choose_h: "Onde deve viver a casa?", choose_p: "Arrancaste este PC por uma pen USB. O Emkay Home pode correr a partir da pen – ou ser copiado para o disco do PC, mais rápido e mais duradouro.", choose_copy: "Copiar para {0}", choose_stay: "Continuar a correr a partir da pen USB", choose_sure: "Tudo o que está em {0} será apagado. Copiar o Emkay Home para lá?", choose_yes: "Sim, copiar", choose_back: "Voltar", copying: "A copiar o Emkay Home para o disco do PC – alguns minutos …", copied: "Feito. Tira a pen USB – o PC reinicia a partir do seu disco, e esta página volta sozinha.", wifi_h: "Que Wi-Fi deve a casa usar?", wifi_p: "O Raspberry Pi ainda não tem rede. Escolhe o teu Wi-Fi – o Pi sai desta rede de configuração e liga-se a ela.", wifi_bad: "Não chegou à internet – verifica a palavra-passe e tenta de novo.", wifi_name: "Nome da rede", wifi_pw: "Palavra-passe", wifi_connect: "Ligar", wifi_other: "Outra rede …", wifi_joining: "A ligar a {0} … O Pi sai agora da rede de configuração: volta a ligar o telemóvel ao teu Wi-Fi e abre http://emkay-home.local daqui a um minuto." },
   ca: { title: "L’Emkay Home s’està preparant", lead: "Aquesta màquina s’està convertint en casa teva. Deixa-la encesa: la pàgina avança sola.",
         network: "Connectant a internet", system: "Preparant la màquina", house: "Baixant OpenVoiceOS i Emkay Home: la primera vegada triga una estona",
         starting: "Engegant la casa", note: "Pots tancar aquesta pàgina i tornar a emkay-home.local més tard.",
-        failed: "Alguna cosa ha anat malament aquí. Ho torna a provar d’aquí a un minut, o reinicia la màquina. El que ha passat és a /var/log/emkay-home-firstboot.log." },
+        failed: "Alguna cosa ha anat malament aquí. Ho torna a provar d’aquí a un minut, o reinicia la màquina. El que ha passat és a /var/log/emkay-home-firstboot.log.", choose_h: "On ha de viure la casa?", choose_p: "Has engegat aquest PC des d’un USB. L’Emkay Home pot funcionar des de l’USB, o copiar-se al disc del PC, que és més ràpid i dura més.", choose_copy: "Copia a {0}", choose_stay: "Continua des de l’USB", choose_sure: "S’esborrarà tot el que hi ha a {0}. Hi copio l’Emkay Home?", choose_yes: "Sí, copia", choose_back: "Enrere", copying: "Copiant l’Emkay Home al disc del PC: uns minuts …", copied: "Fet. Treu l’USB: el PC es reinicia des del seu disc i aquesta pàgina torna sola.", wifi_h: "Quina wifi ha de fer servir la casa?", wifi_p: "La Raspberry Pi encara no té xarxa. Tria la teva wifi: la Pi deixa aquesta xarxa de configuració i s’hi connecta.", wifi_bad: "No ha arribat a internet: revisa la contrasenya i torna-ho a provar.", wifi_name: "Nom de la xarxa", wifi_pw: "Contrasenya", wifi_connect: "Connecta", wifi_other: "Una altra xarxa …", wifi_joining: "Connectant a {0} … Ara la Pi deixa la xarxa de configuració: torna a connectar el mòbil a la teva wifi i obre http://emkay-home.local d’aquí a un minut." },
   gl: { title: "O Emkay Home estase preparando", lead: "Esta máquina estase convertendo na túa casa. Déixaa acesa: a páxina avanza soa.",
         network: "Conectando a internet", system: "Preparando a máquina", house: "Descargando OpenVoiceOS e Emkay Home: a primeira vez tarda un anaco",
         starting: "Arrincando a casa", note: "Podes pechar esta páxina e volver a emkay-home.local máis tarde.",
-        failed: "Algo foi mal aquí. Téntao de novo nun minuto, ou reinicia a máquina. O que pasou está en /var/log/emkay-home-firstboot.log." },
+        failed: "Algo foi mal aquí. Téntao de novo nun minuto, ou reinicia a máquina. O que pasou está en /var/log/emkay-home-firstboot.log.", choose_h: "Onde debe vivir a casa?", choose_p: "Arrincaches este PC desde un USB. O Emkay Home pode funcionar desde o USB, ou copiarse ao disco do PC, que é máis rápido e dura máis.", choose_copy: "Copiar a {0}", choose_stay: "Seguir desde o USB", choose_sure: "Borrarase todo o que hai en {0}. Copiar alí o Emkay Home?", choose_yes: "Si, copiar", choose_back: "Atrás", copying: "Copiando o Emkay Home ao disco do PC: uns minutos …", copied: "Feito. Saca o USB: o PC reiníciase desde o seu disco e esta páxina volve soa.", wifi_h: "Que wifi debe usar a casa?", wifi_p: "A Raspberry Pi aínda non ten rede. Escolle a túa wifi: a Pi deixa esta rede de configuración e conéctase a ela.", wifi_bad: "Non chegou a internet: revisa o contrasinal e téntao de novo.", wifi_name: "Nome da rede", wifi_pw: "Contrasinal", wifi_connect: "Conectar", wifi_other: "Outra rede …", wifi_joining: "Conectando a {0} … A Pi deixa agora a rede de configuración: volve conectar o móbil á túa wifi e abre http://emkay-home.local nun minuto." },
   eu: { title: "Emkay Home prestatzen ari da", lead: "Makina hau zure etxe bihurtzen ari da. Utzi piztuta: orria bera joango da aurrera.",
         network: "Internetera konektatzen", system: "Makina prestatzen", house: "OpenVoiceOS eta Emkay Home deskargatzen: lehen aldian denbora pixka bat behar da",
         starting: "Etxea abiarazten", note: "Orri hau itxi eta geroago emkay-home.local-era itzul zaitezke.",
-        failed: "Zerbait gaizki joan da hemen. Minutu batean berriro saiatuko da, edo berrabiarazi makina. Gertatutakoa /var/log/emkay-home-firstboot.log fitxategian dago." },
+        failed: "Zerbait gaizki joan da hemen. Minutu batean berriro saiatuko da, edo berrabiarazi makina. Gertatutakoa /var/log/emkay-home-firstboot.log fitxategian dago.", choose_h: "Non bizi behar du etxeak?", choose_p: "PC hau USB batetik abiarazi duzu. Emkay Home USBtik ibil daiteke, edo PCaren diskora kopiatu, azkarragoa eta iraunkorragoa dena.", choose_copy: "Kopiatu hona: {0}", choose_stay: "Jarraitu USBtik", choose_sure: "{0}-(e)ko guztia ezabatuko da. Kopiatu Emkay Home hara?", choose_yes: "Bai, kopiatu", choose_back: "Atzera", copying: "Emkay Home PCaren diskora kopiatzen: minutu batzuk …", copied: "Eginda. Atera USBa: PCa bere diskotik berrabiaraziko da, eta orri hau bera itzuliko da.", wifi_h: "Zein wifi erabili behar du etxeak?", wifi_p: "Raspberry Pi-ak ez du sarerik oraindik. Aukeratu zure wifia: Pi-ak konfigurazio-sare hau utzi eta zurera konektatuko da.", wifi_bad: "Ez da internetera iritsi: egiaztatu pasahitza eta saiatu berriro.", wifi_name: "Sarearen izena", wifi_pw: "Pasahitza", wifi_connect: "Konektatu", wifi_other: "Beste sare bat …", wifi_joining: "{0}-(e)ra konektatzen … Pi-ak orain konfigurazio-sarea uzten du: konektatu berriro mugikorra zure wifira eta ireki http://emkay-home.local minutu batean." },
 };
 const want = (navigator.languages || [navigator.language || "en"]).map((l) => l.toLowerCase());
 const lang = want.map((l) => (l === "pt-br" ? "pt-BR" : l.split("-")[0])).find((l) => TEXTS[l]) || "en";
 const T = { ...TEXTS.en, ...TEXTS[lang] };
 document.documentElement.lang = lang;
 document.querySelectorAll("[data-t]").forEach((el) => { el.textContent = T[el.dataset.t]; });
+document.querySelectorAll("[data-t-ph]").forEach((el) => { el.placeholder = T[el.dataset.tPh]; });
 
 const STEPS = ["network", "system", "house", "starting"];
 function show(step, failed) {
@@ -115,12 +151,98 @@ function show(step, failed) {
   note.className = failed ? "note bad-note" : "note";
 }
 
+// A PC started from a USB stick: the first boot asks where the house should live.
+let chosen = null;
+const gb = (bytes) => `${Math.round(bytes / 1e9)} GB`;
+// A Raspberry Pi with no network: pick one of the Wi-Fis it can see, or type one.
+function wifi(s) {
+  document.getElementById("wifi").hidden = false;
+  document.getElementById("wifi-bad").hidden = !s.error;
+  const box = document.getElementById("networks");
+  if (box.childElementCount) return;
+  for (const n of s.networks || []) {
+    const b = document.createElement("button");
+    b.className = "choice quiet";
+    b.textContent = n.ssid;
+    const small = document.createElement("small");
+    small.textContent = `${n.open ? "🔓" : "🔒"} ${"▂▄▆█".slice(0, Math.max(1, Math.ceil(n.signal / 25)))}`;
+    b.append(small);
+    b.onclick = () => {
+      document.getElementById("ssid").value = n.ssid;
+      document.getElementById("ssid").hidden = true;
+      document.getElementById("pw").hidden = n.open;
+      document.getElementById("join").hidden = false;
+      (n.open ? document.getElementById("connect") : document.getElementById("pw")).focus();
+    };
+    box.append(b);
+  }
+}
+document.getElementById("other").onclick = () => {
+  document.getElementById("ssid").hidden = false;
+  document.getElementById("pw").hidden = false;
+  document.getElementById("join").hidden = false;
+  document.getElementById("ssid").focus();
+};
+document.getElementById("connect").onclick = async () => {
+  const ssid = document.getElementById("ssid").value.trim();
+  if (!ssid) return;
+  document.getElementById("wifi").hidden = true;
+  const note = document.getElementById("note");
+  note.textContent = T.wifi_joining.replace("{0}", ssid);
+  // the Pi leaves its setup Wi-Fi now – this page may lose it; the house is at emkay-home.local later
+  try {
+    await fetch("/wifi", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ssid, password: document.getElementById("pw").value }) });
+  } catch {}
+};
+
+function ask(s) {
+  if (s.step === "wifi") {
+    document.querySelector("ol").hidden = true;
+    wifi(s);
+    return true;
+  }
+  document.getElementById("wifi").hidden = true;
+  const asking = ["choose", "copying", "copied"].includes(s.step);
+  document.querySelector("ol").hidden = asking;
+  document.getElementById("ask").hidden = s.step !== "choose";
+  if (s.step === "copying" || s.step === "copied") {
+    const note = document.getElementById("note");
+    note.textContent = T[s.step];
+    note.className = "note";
+  }
+  if (s.step !== "choose" || document.getElementById("disks").childElementCount) return asking;
+  for (const d of s.disks || []) {
+    const b = document.createElement("button");
+    b.className = "choice";
+    b.textContent = T.choose_copy.replace("{0}", d.model || d.name);
+    const small = document.createElement("small");
+    small.textContent = `${d.name} · ${gb(d.size)}`;
+    b.append(small);
+    b.onclick = () => {
+      chosen = d.name;
+      document.getElementById("sure-text").textContent = T.choose_sure.replace("{0}", `${d.model || d.name} (${gb(d.size)})`);
+      document.getElementById("sure").hidden = false;
+    };
+    document.getElementById("disks").append(b);
+  }
+  return asking;
+}
+async function choose(disk) {
+  document.getElementById("ask").hidden = true;
+  await fetch("/choose", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ disk }) });
+}
+document.getElementById("stay").onclick = () => choose("");
+document.getElementById("yes").onclick = () => choose(chosen);
+document.getElementById("back").onclick = () => { document.getElementById("sure").hidden = true; };
+
 let gone = false;
 async function tick() {
   try {
     const r = await fetch("/status", { cache: "no-store" });
     const s = await r.json();
-    if (s.step) { show(s.step, s.failed); gone = false; }
+    if (s.step && ask(s)) { gone = false; }
+    else if (s.step) { show(s.step, s.failed); gone = false; }
     else throw new Error("not the setup page");
   } catch {
     // the page has gone: the house is starting – open it when it answers
