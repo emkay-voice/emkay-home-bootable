@@ -40,11 +40,13 @@ wait_for() {   # wait_for SECONDS WHAT TEST…
     kill -0 "$QEMU" 2>/dev/null || { echo "✗ QEMU stopped"; break; }
     sleep 5
   done
-  echo "✗ $what"; echo "--- what the page says"; curl -sS -m 5 "http://127.0.0.1:$PORT/status" || true
+  echo "✗ $what"; echo "--- the page"; curl -sS -m 10 -o /dev/null -w '%{http_code}, %{size_download} bytes, %{time_total}s\n' "http://127.0.0.1:$PORT/" || true
+  echo "--- what the page says"; curl -sS -m 5 "http://127.0.0.1:$PORT/status" || true
   echo; echo "--- serial"; grep -av "audit:" "$WORK/serial.log" | tail -80 | sed 's/\x1b\[[0-9;]*m//g'; return 1
 }
 status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
-page_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/" 2>/dev/null | grep -q "Emkay Home"; }
+# the whole page first: grep -q stops reading at the first match, and with pipefail the cut-off curl fails
+page_up() { local page; page=$(curl -fsS -m 10 "http://127.0.0.1:$PORT/" 2>/dev/null) && [[ $page == *"Emkay Home"* ]]; }
 fetching() { status | grep -q '"step": "house"' || house_up; }   # or done already: a fast runner is a house in seconds
 house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" 2>/dev/null | python3 -c 'import json, sys; json.load(sys.stdin)'; }
 failed() { status | grep -q '"failed": true'; }
