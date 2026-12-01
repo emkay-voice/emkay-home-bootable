@@ -64,9 +64,10 @@ print(", ".join(json.dumps({"name": d["name"], "size": int(d["size"]), "model": 
         bytes=$(( (end + 2048) * 512 ))
         echo "copying $bytes bytes from /dev/$stick to /dev/$target"
         sync
-        # nothing may change on the stick while it is copied; nothing here writes to it meanwhile
+        # nothing may change on the stick while it is copied (frozen, and read past the
+        # page cache, straight from the stick); nothing here writes to it meanwhile
         fsfreeze -f /
-        dd if="/dev/$stick" of="/dev/$target" bs=4M count="$bytes" iflag=count_bytes conv=fsync status=none 2> /run/emkay-home-copy.log
+        dd if="/dev/$stick" of="/dev/$target" bs=4M count="$bytes" iflag=count_bytes,direct oflag=direct conv=fsync status=none 2> /run/emkay-home-copy.log
         rc=$?
         fsfreeze -u /
         [ "$rc" = 0 ] || fail "copying to /dev/$target: $(cat /run/emkay-home-copy.log)"

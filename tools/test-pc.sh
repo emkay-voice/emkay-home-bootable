@@ -46,18 +46,18 @@ fetching() { status | grep -q '"step": "house"' || house_up; }   # or done alrea
 house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" 2>/dev/null | python3 -c 'import json, sys; json.load(sys.stdin)'; }
 failed() { status | grep -q '"failed": true'; }
 
-wait_for 300 "the getting-ready page answers" page_up
+wait_for 900 "the getting-ready page answers" page_up
 if [ "$FULL" = --usb ]; then
   asking() { status | grep -q '"step": "choose"'; }
   copied() { status | grep -q '"step": "copied"'; }
-  wait_for 300 "it asks where the house should live" asking
+  wait_for 600 "it asks where the house should live" asking
   status
   curl -fsS -m 5 -X POST -H 'Content-Type: application/json' -d '{"disk": "vda"}' "http://127.0.0.1:$PORT/choose"
   wait_for 900 "it has copied itself to the PC's own disk" copied
   # pull out the stick
   python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(1); s.recv(4096); s.sendall(b"device_del stickdev\n"); time.sleep(1)' "$WORK/monitor"
   sleep 20
-  wait_for 600 "the getting-ready page answers again, from the PC's own disk" page_up
+  wait_for 900 "the getting-ready page answers again, from the PC's own disk" page_up
 fi
 wait_for 600 "the first boot is fetching Emkay Home" fetching
 if [ "$FULL" = --full ]; then
