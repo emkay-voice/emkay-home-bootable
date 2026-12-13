@@ -108,6 +108,10 @@ tools/build.sh pc          # or: pi   -> out/emkay-home-dev-….img.xz
 tools/test-pc.sh out/emkay-home-dev-pc.img.xz
 ```
 
+## Questions and ideas
+
+Ask, share an idea or show what you made in [Emkay Home Help](https://github.com/orgs/emkay-voice/discussions/categories/emkay-home-help) in Emkay's discussions – reading needs no account. Something that doesn't work goes in this repo's [issues](https://github.com/emkay-voice/emkay-home-bootable/issues).
+
 ## License
 
 Apache-2.0. Raspberry Pi OS and Debian come under their own licenses.
