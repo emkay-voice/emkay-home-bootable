@@ -20,7 +20,7 @@ WORK="$(mktemp -d "${TMPDIR:-/var/tmp}/test-pc.XXXXXX")"
 port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
 PORT=$(port); TLS=$(port); SSH=$(port)
 SERVER=
-trap 'kill $SERVER 2>/dev/null; kill "$QEMU" 2>/dev/null && wait "$QEMU" 2>/dev/null; rm -rf "$WORK"' EXIT
+trap 'set +e; [ -z "$SERVER" ] || kill $SERVER 2>/dev/null; kill "$QEMU" 2>/dev/null && wait "$QEMU" 2>/dev/null; rm -rf "$WORK"' EXIT
 xz -dc -T0 "$IMG" | dd of="$WORK/disk.raw" bs=4M iflag=fullblock conv=sparse status=none
 if [ "$HOW" = --usb ]; then
   truncate -s 32G "$WORK/inside.raw"            # the PC's own disk, empty
