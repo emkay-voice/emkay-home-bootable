@@ -1,4 +1,4 @@
-<p align="center"><img src="image/files/usr/local/share/emkay-home-setup/icon.svg" alt="Emkay Home" width="120"></p>
+<p align="center"><img src="rootfs/usr/local/share/emkay-home-setup/icon.svg" alt="Emkay Home" width="120"></p>
 
 <h1 align="center">emkay-home-bootable</h1>
 
