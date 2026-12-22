@@ -1,0 +1,16 @@
+[Unit]
+Description=Emkay Home: started from a USB stick? Where should the house live?
+Wants=emkay-home-page.service
+After=emkay-home-page.service systemd-logind.service
+Before=emkay-home-wifi.service emkay-home-data.service
+ConditionPathExists=!/var/lib/emkay-home/started
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/emkay-home-where
+TimeoutStartSec=infinity
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

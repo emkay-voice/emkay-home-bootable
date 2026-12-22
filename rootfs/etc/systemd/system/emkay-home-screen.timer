@@ -1,0 +1,11 @@
+# the address comes and changes with the network
+[Unit]
+Description=Emkay Home: where the house is, on a screen if there is one
+
+[Timer]
+OnActiveSec=0
+OnUnitActiveSec=30
+AccuracySec=5
+
+[Install]
+WantedBy=timers.target

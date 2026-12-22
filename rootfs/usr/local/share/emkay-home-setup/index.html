@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#05070a">
+<title>Emkay Home</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<!-- The house before it is up: the look of its own front (emkay-home's shell.css and
+     ovos-gui-web), which isn't there to draw it yet. serve.py gives it, and /status
+     what it shows: how far the machine is, or what it asks. -->
+<style>
+  :root { color-scheme: dark; --ink: #f5f5f5; --muted: #a9b4c2; --card: #141b24; --line: #2c3846; --accent: #1e9bff; --ok: #3ccf7a; --bad: #ff6b5e; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; min-height: 100dvh; background: #05070a; color: var(--ink); font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: clamp(20px, 5vw, 48px) 16px; }
+  header { display: flex; align-items: center; gap: 14px; margin-bottom: clamp(28px, 8vh, 72px); font-size: 1.25rem; font-weight: 600; }
+  header img { width: 48px; height: 48px; border-radius: 12px; }
+  h1 { font-size: clamp(1.6rem, 6vw, 2.1rem); line-height: 1.2; margin: 0 0 8px; text-wrap: balance; }
+  p { margin: 0; color: var(--muted); text-wrap: pretty; }
+  p.bad { color: var(--bad); margin-top: 14px; }
+  .later { margin-top: 28px; font-size: .92rem; }
+  .later b { font-weight: inherit; color: var(--ink); white-space: nowrap; }
+  .bar { height: 6px; border-radius: 3px; background: var(--card); overflow: hidden; margin: 28px 0 0; }
+  .bar::after { content: ""; display: block; width: 35%; height: 100%; border-radius: 3px; background: var(--accent); animation: go 1.8s ease-in-out infinite alternate; }
+  @keyframes go { from { transform: translateX(0); } to { transform: translateX(186%); } }
+  @media (prefers-reduced-motion: reduce) { .bar::after { animation: none; width: 100%; opacity: .5; } }
+  .list { display: flex; flex-direction: column; gap: 12px; margin-top: 24px; }
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button.row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 72px; padding: 14px 18px; text-align: start; border: 1px solid transparent; border-radius: 16px; background: var(--card); }
+  button.row small { display: block; color: var(--muted); }
+  button.row > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  button.row svg { flex: none; width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  button.row:hover, button.row:focus-visible { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  form { display: flex; flex-direction: column; gap: 12px; margin-top: 20px; }
+  input { width: 100%; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--line); background: var(--card); }
+  input.code { max-width: 9ch; padding-inline: 18px; font-size: 2rem; letter-spacing: .25em; font-variant-numeric: tabular-nums; }
+  .two { display: flex; flex-wrap: wrap; gap: 12px; }
+  .do, .back { min-height: 48px; padding: 10px 22px; border-radius: 14px; border: 1px solid var(--line); background: transparent; }
+  .do { background: #1478c8; border-color: #1478c8; color: #fff; }
+  .do.erase { background: #b3362b; border-color: #b3362b; }
+</style>
+</head>
+<body>
+<main>
+  <header><img src="/icon.svg" alt=""><span>Emkay Home</span></header>
+  <div id="page" aria-live="polite"></div>
+</main>
+<noscript><p>Emkay Home needs JavaScript.</p></noscript>
+<script src="/texts.js"></script>
+<script>
+const wanted = (navigator.languages || [navigator.language || "en"]).map((l) => l.toLowerCase());
+const known = (l) => TEXTS[l] ? l : TEXTS[l.split("-")[0]] ? l.split("-")[0] : /^(no|nn)\b/.test(l) ? "nb" : null;
+const lang = wanted.map(known).find(Boolean) || "en";
+document.documentElement.lang = lang;
+const T = TEXTS[lang];
+const HOME = "emkay-home.local";
+const say = (key, ...v) => T[key].replace(/\{(\d)\}/g, (_, i) => v[i]);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter((k) => k != null)); return e; };
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+const ICONS = {
+  disk: "M4 5h16v14H4zM4 14h16M16 16.5h.01",
+  stick: "M8 10V4h8v6M6 10h12v7a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4zM10.5 7h.01M13.5 7h.01",
+  wifi: "M3 9.5a13 13 0 0 1 18 0M6.2 12.9a8.4 8.4 0 0 1 11.6 0M9.3 16.2a4 4 0 0 1 5.4 0M12 19.3h.01",
+  plus: "M12 5v14M5 12h14",
+};
+function icon(name) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", ICONS[name]); s.append(p);
+  return s;
+}
+const row = (name, text, small, onclick) => el("button", { type: "button", className: "row", onclick }, icon(name), el("span", {}, text, small ? el("small", {}, small) : null));
+const head = (h, p) => [el("h1", {}, h), p ? el("p", {}, p) : null];
+const gb = (bytes) => `${Math.round(bytes / 1e9)} GB`;
+const disk = (d) => d.model ? `${d.model} (${gb(d.size)})` : `${d.name} (${gb(d.size)})`;
+
+const PAGES = {
+  starting: () => [...head(say("starting_h"), say("starting_p")), el("div", { className: "bar" }), el("p", { className: "later" }, ...say("later", "\n").split("\n").flatMap((t, i) => i ? [el("b", {}, HOME), t] : [t]))],
+  choose: (s) => [...head(say("choose_h"), say("choose_p")), el("div", { className: "list" },
+    ...s.disks.map((d) => row("disk", say("copy_to", d.model || d.name), `${gb(d.size)} · ${say("sure_p", d.model || d.name)}`, () => post("/choose", { disk: d.name }))),
+    row("stick", say("stay"), say("stay_p"), () => post("/choose", { disk: "" })))],
+  confirm: (s) => {
+    const code = el("input", { className: "code", inputMode: "numeric", autocomplete: "off", maxLength: 4, pattern: "[0-9]{4}", required: true, ariaLabel: say("sure_code") });
+    return [...head(say("sure_h"), say("sure_p", disk(s.disk))),
+      el("form", { onsubmit: (e) => { e.preventDefault(); post("/confirm", { code: code.value }); code.value = ""; } },
+        el("p", {}, say("sure_code")), code, s.wrong ? el("p", { className: "bad", style: "margin:0", role: "alert" }, say("wrong")) : null,
+        el("p", {}, say("sure_button")),
+        el("div", { className: "two" }, el("button", { className: "do erase" }, say("erase")),
+          el("button", { type: "button", className: "back", onclick: () => post("/confirm", { code: "" }) }, say("back"))))];
+  },
+  copying: () => [...head(say("copying_h"), say("copying_p")), el("div", { className: "bar" })],
+  copied: () => head(say("copied_h"), say("copied_p")),
+  wifi: (s) => {
+    const list = el("div", { className: "list" });
+    const ask = (name, open) => {
+      const ssid = el("input", { value: name || "", placeholder: say("wifi_name"), ariaLabel: say("wifi_name"), autocomplete: "off", required: true, maxLength: 32 });
+      const pw = el("input", { type: "password", placeholder: say("wifi_pw"), ariaLabel: say("wifi_pw"), autocomplete: "off", maxLength: 63 });
+      page.replaceChildren(...head(name || say("wifi_other")), el("form", { onsubmit: (e) => {
+        e.preventDefault(); joining = ssid.value; post("/wifi", { ssid: ssid.value, password: pw.value }); draw({ step: "joining" });
+      } }, name ? null : ssid, open ? null : pw, el("div", { className: "two" }, el("button", { className: "do" }, say("wifi_connect")),
+        el("button", { type: "button", className: "back", onclick: () => { shown = ""; draw(s); } }, say("back")))));
+      (name ? pw : ssid).focus();
+    };
+    for (const n of s.networks || []) list.append(row("wifi", n.ssid, "▂▄▆█".slice(0, Math.max(1, Math.ceil(n.signal / 25))) + (n.open ? "" : " 🔒"), () => ask(n.ssid, n.open)));
+    list.append(row("plus", say("wifi_other"), "", () => ask("", false)));
+    return [...head(say("wifi_h"), say("wifi_p")), s.error ? el("p", { className: "bad", role: "alert" }, say("wifi_bad")) : null, list];
+  },
+  joining: () => [...head(say("joining_h", joining), say("joining_p", joining, HOME)), el("div", { className: "bar" })],
+};
+const page = document.getElementById("page");
+let shown = "", joining = "";
+function draw(s) {
+  const key = JSON.stringify(s);
+  if (key === shown || (joining && s.step === "starting")) return;     // what is being typed isn't drawn over
+  if (s.step === "wifi") joining = "";
+  shown = key;
+  const what = (PAGES[s.step] || PAGES.starting)(s).filter(Boolean);
+  if (s.failed) what.push(el("p", { className: "bad", role: "alert" }, say(s.step === "copying" ? "copy_failed" : "failed")));
+  page.replaceChildren(...what);
+}
+async function tick() {
+  try {
+    const s = await (await fetch("/status", { cache: "no-store" })).json();
+    if (!s.step) throw 0;
+    draw(s);
+  } catch {
+    // the page has gone: the house takes its place – open it when it answers
+    try { if ((await fetch("/api/info", { cache: "no-store" })).ok) return location.replace("/"); } catch {}
+    if (!joining && !shown.includes('"copied"')) draw({ step: "starting" });
+  }
+  setTimeout(tick, 2500);
+}
+draw({ step: "starting" });
+tick();
+</script>
+</body>
+</html>

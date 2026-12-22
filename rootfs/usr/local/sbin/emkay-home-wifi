@@ -1,0 +1,82 @@
+#!/bin/bash
+# The first start of a machine without a network: no cable, and no Wi-Fi set in
+# Raspberry Pi Imager. It opens a Wi-Fi of its own, "Emkay Home setup", and the
+# page there (any address – a phone shows it by itself as the network's sign-in
+# page) lists the networks it can see. The one chosen is joined; if that gives no
+# address, the page says so and asks again. A cable put in meanwhile will do too.
+set -u
+STATUS=/run/emkay-home-setup.json
+WIFI=/run/emkay-home-wifi
+AP=emkay-home-setup
+log() { echo "emkay-home-wifi: $*"; }
+status() { printf '%s\n' "$1" > "$STATUS.new" && mv "$STATUS.new" "$STATUS"; }
+# an address is enough, not the internet: the house doesn't need it
+has_net() { ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth)/ { print $4 }' | grep -vq '^10\.42\.0\.1/'; }
+wait_net() { local end=$((SECONDS + $1)); while [ $SECONDS -lt $end ]; do has_net && return 0; sleep 2; done; return 1; }
+
+wait_net 60 && exit 0
+card=$(for d in /sys/class/net/*/wireless; do [ -e "$d" ] && basename "$(dirname "$d")"; done | head -1)
+[ -n "$card" ] || { log "no network and no Wi-Fi card: waiting for a cable"; exit 0; }
+log "no network: opening the setup Wi-Fi on $card"
+# a Pi's Wi-Fi is blocked until a country is set: the time zone's
+if command -v raspi-config > /dev/null && [ -z "$(raspi-config nonint get_wifi_country 2>/dev/null)" ]; then
+	country=$(awk -v tz="$(timedatectl show -p Timezone --value)" '$3 == tz { print $1; exit }' /usr/share/zoneinfo/zone.tab)
+	raspi-config nonint do_wifi_country "${country:-GB}" > /dev/null 2>&1 || true
+fi
+rfkill unblock wifi
+nmcli device set "$card" managed yes
+# every name is this machine while its Wi-Fi is up: the sign-in page
+mkdir -p /etc/NetworkManager/dnsmasq-shared.d
+echo "address=/#/10.42.0.1" > /etc/NetworkManager/dnsmasq-shared.d/$AP.conf
+
+networks() {
+	nmcli -t -f SSID,SIGNAL,SECURITY device wifi list ifname "$card" --rescan yes 2> /dev/null | python3 -c '
+import json, sys
+seen = {}
+for line in sys.stdin:
+    ssid, signal, security = (line.rstrip("\n").replace("\\:", "\0").split(":") + ["", ""])[:3]
+    ssid = ssid.replace("\0", ":")
+    if ssid and ssid != "Emkay Home setup" and (ssid not in seen or int(signal or 0) > seen[ssid]["signal"]):
+        seen[ssid] = {"ssid": ssid, "signal": int(signal or 0), "open": security in ("", "--")}
+print(json.dumps(sorted(seen.values(), key=lambda n: -n["signal"])[:20]))'
+}
+error=false
+while :; do
+	list=$(networks)
+	status "{\"step\": \"wifi\", \"failed\": false, \"error\": $error, \"networks\": ${list:-[]}}"
+	rm -f "$WIFI"
+	nmcli connection delete $AP > /dev/null 2>&1
+	nmcli connection add type wifi ifname "$card" con-name $AP autoconnect no ssid "Emkay Home setup" \
+		802-11-wireless.mode ap ipv4.method shared ipv4.addresses 10.42.0.1/24 > /dev/null
+	if ! nmcli connection up $AP > /dev/null; then
+		log "this card can't open a network of its own: waiting for a cable"
+		nmcli connection delete $AP > /dev/null 2>&1
+		status '{"step": "starting", "failed": false}'
+		break
+	fi
+	until [ -f "$WIFI" ] || has_net; do sleep 2; done
+	sleep 2            # the phone gets its answer before the setup Wi-Fi goes
+	nmcli connection down $AP > /dev/null; nmcli connection delete $AP > /dev/null
+	status '{"step": "starting", "failed": false}'
+	[ -f "$WIFI" ] || { log "a cable came"; break; }
+	# right after its own Wi-Fi the card's list of networks is old: look again, and try a few times
+	if python3 -c '
+import json, subprocess, sys, time
+w, card = json.load(open(sys.argv[1])), sys.argv[2]
+args = ["nmcli", "--wait", "45", "device", "wifi", "connect", w["ssid"], "ifname", card] + (["password", w["password"]] if w.get("password") else [])
+for _ in range(3):
+    subprocess.run(["nmcli", "device", "wifi", "rescan", "ifname", card], capture_output=True)
+    time.sleep(6)
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode == 0:
+        sys.exit(0)
+    if "Secrets were required" in r.stderr or "802-1x" in r.stderr:
+        break
+sys.exit(1)' "$WIFI" "$card" && wait_net 60; then
+		log "joined"
+		break
+	fi
+	log "that network gave no address: asking again"
+	error=true
+done
+rm -f "$WIFI" /etc/NetworkManager/dnsmasq-shared.d/$AP.conf

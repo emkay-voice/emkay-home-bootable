@@ -1,0 +1,81 @@
+#!/usr/bin/python3
+"""Is someone at the machine? Before a disk is erased, only they can say yes.
+
+Four digits are shown on the machine's own screen, to be typed on the page – or its
+power button is pressed, briefly, for one without a screen. Yes: 0. Back, five wrong
+tries, or five minutes: 1.
+
+    emkay-home-in-the-room '{"name": "sda", "size": 500000000000, "model": "…"}'
+"""
+import json
+import os
+import secrets
+import select
+import struct
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATUS = Path("/run/emkay-home-setup.json")
+CODE = Path("/run/emkay-home-code")
+SCREEN = Path("/run/emkay-home-code.shown")     # emkay-home-screen puts it on the screen
+EVENT = struct.Struct("llHHi")                  # linux/input.h: time, type, code, value
+EV_KEY, KEY_POWER = 1, 116
+
+
+def show(disk, wrong):
+    new = STATUS.with_suffix(".new")
+    new.write_text(json.dumps({"step": "confirm", "failed": False, "disk": disk, "wrong": wrong}))
+    new.replace(STATUS)
+
+
+def power_buttons():
+    for name in Path("/sys/class/input").glob("event*/device/name"):
+        if "power button" in name.read_text().lower():
+            yield os.open(f"/dev/input/{name.parent.parent.name}", os.O_RDONLY | os.O_NONBLOCK)
+
+
+def pressed(buttons):
+    for fd in select.select(buttons, [], [], 1)[0]:
+        data = os.read(fd, EVENT.size * 16)
+        for _, _, kind, code, value in EVENT.iter_unpack(data[:len(data) // EVENT.size * EVENT.size]):
+            if (kind, code, value) == (EV_KEY, KEY_POWER, 1):
+                return True
+    return False
+
+
+def wait(disk):
+    buttons, code, wrong = list(power_buttons()), f"{secrets.randbelow(10000):04}", 0
+    CODE.unlink(missing_ok=True)
+    SCREEN.write_text(code)
+    subprocess.run(["/usr/local/sbin/emkay-home-screen"], check=False)
+    show(disk, False)
+    end = time.monotonic() + 300
+    while time.monotonic() < end and wrong < 5:
+        if pressed(buttons) if buttons else time.sleep(1):
+            return True
+        if CODE.exists():
+            typed = CODE.read_text()
+            CODE.unlink()
+            if typed == "":
+                return False
+            if secrets.compare_digest(typed, code):
+                return True
+            wrong += 1
+            show(disk, wrong)
+    return False
+
+
+if __name__ == "__main__":
+    # the button isn't for turning off meanwhile
+    hold = subprocess.Popen(["systemd-inhibit", "--what=handle-power-key", "--who=Emkay Home", "--why=asks if someone is here", "sleep", "infinity"])
+    try:
+        time.sleep(1)
+        yes = wait(json.loads(sys.argv[1]))
+    finally:
+        hold.terminate()
+        SCREEN.unlink(missing_ok=True)
+        subprocess.run(["/usr/local/sbin/emkay-home-screen"], check=False)
+    print("someone is at the machine" if yes else "nobody said yes")
+    sys.exit(0 if yes else 1)

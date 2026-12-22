@@ -1,0 +1,5 @@
+# At its first start a machine sets every service to its preset, and Debian's
+# turns everything on – ssh too. It is off until you turn it on.
+disable ssh.service
+disable ssh.socket
+disable NetworkManager-wait-online.service

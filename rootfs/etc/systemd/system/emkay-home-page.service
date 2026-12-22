@@ -1,0 +1,11 @@
+[Unit]
+Description=Emkay Home: the "getting ready" page until the house is up
+# containers are made at a side's first start: after that the house itself has port 80
+ConditionPathExists=!/var/lib/emkay-home/started
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/share/emkay-home-setup/serve.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

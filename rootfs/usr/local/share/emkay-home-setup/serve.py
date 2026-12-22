@@ -1,14 +1,14 @@
-"""The "getting ready" page on port 80 while Emkay Home is set up.
+"""The "getting ready" page on port 80, until the house itself has it.
 
-Every address gives the page (index.html) – but /api/…, the house's own,
-which isn't there yet; /status gives how far the first boot is
-(/run/emkay-home-setup.json, written by emkay-home-firstboot), and
-/icon.svg the house. POST /choose answers the first boot's one question on
-a PC started from a USB stick: copy the house to the PC's own disk
-({"disk": "sda"}), or stay on the stick ({"disk": ""}); POST /wifi which
-Wi-Fi a Raspberry Pi without one should join ({"ssid", "password"}, while
-the Pi's own setup Wi-Fi is up – then this page is every address there, the
-network's sign-in page). Nothing else, and nothing from the outside world.
+Every address gives the page (index.html) – so a phone on the setup Wi-Fi shows it
+by itself as the sign-in page – but /api/…, the house's own, which isn't there yet.
+/status is how far the machine is, or what it asks (/run/emkay-home-setup.json,
+written by emkay-home-where, -wifi and -start); /icon.svg the house, /texts.js the
+page's languages. What it asks is answered with a POST, only while it is asked:
+
+    /choose   {"disk": "sda"}, or "" for the stick: where the house should live
+    /confirm  {"code": "1234"}: the digits on the PC's screen, or "" to go back
+    /wifi     {"ssid", "password"}
 """
 import http.server
 import json
@@ -17,6 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 STATUS = Path("/run/emkay-home-setup.json")
 CHOICE = Path("/run/emkay-home-choice")      # where the house should live: a disk's name, or "" for the stick
+CODE = Path("/run/emkay-home-code")          # the digits typed on the page, or "" to go back
 WIFI = Path("/run/emkay-home-wifi")          # the Wi-Fi a Pi should join: {"ssid", "password"}
 
 
@@ -31,7 +32,9 @@ class Page(http.server.BaseHTTPRequestHandler):
             try:
                 body, kind = STATUS.read_bytes(), "application/json"
             except OSError:
-                body, kind = json.dumps({"step": "network", "failed": False}).encode(), "application/json"
+                body, kind = json.dumps({"step": "starting", "failed": False}).encode(), "application/json"
+        elif path == "/texts.js":
+            body, kind = (HERE / "texts.js").read_bytes(), "text/javascript; charset=utf-8"
         elif path == "/icon.svg":
             body, kind = (HERE / "icon.svg").read_bytes(), "image/svg+xml"
         else:
@@ -44,8 +47,7 @@ class Page(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        """The first boot's questions, only while it asks them: where the house
-        should live (/choose), and which Wi-Fi a Raspberry Pi should join (/wifi)."""
+        """What the machine asks, only while it asks it."""
         path = self.path.split("?")[0]
         try:
             step = json.loads(STATUS.read_text()).get("step")
@@ -56,6 +58,11 @@ class Page(http.server.BaseHTTPRequestHandler):
             disk = str(body.get("disk") or "")
             if all(c.isalnum() for c in disk):
                 CHOICE.write_text(disk)
+                return self.done()
+        elif path == "/confirm" and step == "confirm":
+            code = str(body.get("code") or "")
+            if code == "" or (len(code) == 4 and code.isdecimal()):
+                CODE.write_text(code)
                 return self.done()
         elif path == "/wifi" and step == "wifi":
             ssid, password = str(body.get("ssid") or ""), str(body.get("password") or "")
