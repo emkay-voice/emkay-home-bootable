@@ -33,14 +33,15 @@ if [ "$HOW" != --bios ]; then
            -drive "if=pflash,format=raw,unit=1,file=$WORK/vars.fd")
 fi
 [ -w /dev/kvm ] && MACHINE+=(-enable-kvm -cpu host)
-# what the machine writes in its log, on the serial line: a unit only this test
+# what the machine writes in its log, on a second serial line (a login prompt has
+# the first): a unit only this test
 # gives it (a systemd credential), so nothing of it is in the image
 b64() { printf "$1" | base64 -w0; }
-MACHINE+=(-smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.test-log.service=$(b64 '[Service]\nExecStart=/usr/bin/journalctl -b -f -n all -o short-monotonic --no-hostname -u emkay-home-page -u emkay-home-where -u emkay-home-data -u emkay-home -u docker\nStandardOutput=tty\nTTYPath=/dev/ttyS0\n')"
+MACHINE+=(-smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.test-log.service=$(b64 '[Service]\nExecStart=/usr/bin/journalctl -b -f -n all -o short-monotonic --no-hostname -u emkay-home-page -u emkay-home-where -u emkay-home-data -u emkay-home -u docker\nStandardOutput=file:/dev/ttyS1\n')"
           -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target=$(b64 '[Unit]\nWants=test-log.service\n')")
 qemu-system-x86_64 "${MACHINE[@]}" -m 4096 -smp 4 "${DISKS[@]}" -monitor "unix:$WORK/monitor,server,nowait" \
   -nic "user,model=virtio-net-pci,restrict=on,hostfwd=tcp::$PORT-:80" \
-  -display none -serial "file:$WORK/serial.log" &
+  -display none -serial "file:$WORK/serial.log" -serial "file:$WORK/journal.log" &
 QEMU=$!
 
 wait_for() {   # wait_for SECONDS WHAT TEST…
@@ -52,13 +53,13 @@ wait_for() {   # wait_for SECONDS WHAT TEST…
   done
   echo "✗ $what"; echo "--- the page"; curl -sS -m 10 -o /dev/null -w '%{http_code}, %{size_download} bytes, %{time_total}s\n' "http://127.0.0.1:$PORT/" || true
   echo "--- what the page says"; curl -sS -m 5 "http://127.0.0.1:$PORT/status" || true
-  echo; echo "--- serial"; grep -av "audit:" "$WORK/serial.log" | tail -150 | sed 's/\x1b\[[0-9;]*m//g'; return 1
+  echo; echo "--- the house's log"; grep -av "dockerd" "$WORK/journal.log" | tail -80; echo "--- serial"; grep -av "audit:" "$WORK/serial.log" | tail -150 | sed 's/\x1b\[[0-9;]*m//g'; return 1
 }
 status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
 step_is() { status | grep -q "\"step\": \"$1\""; }
 house_up() { curl -fsS -m 5 "http://127.0.0.1:$PORT/api/info" 2>/dev/null | python3 -c 'import json, sys; json.load(sys.stdin)' 2>/dev/null; }
 page_or_house() { step_is starting || house_up; }
-says() { grep -aq "$1" "$WORK/serial.log"; }
+says() { grep -aq "$1" "$WORK/serial.log" "$WORK/journal.log"; }
 
 if [ "$HOW" = --usb ]; then
   wait_for 300 "it asks where the house should live" step_is choose
@@ -74,4 +75,4 @@ wait_for 900 "OpenVoiceOS is ready" says "OpenVoiceOS is ready"
 [ "$HOW" = --bios ] || { says "Secure boot enabled" && echo "✓ Secure Boot is on"; }
 code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -L --max-redirs 0 "http://127.0.0.1:$PORT/emkay/" || true)
 echo "Emkay on the house: HTTP $code"
-grep -a "emkay-home" "$WORK/serial.log" | sed 's/\x1b\[[0-9;]*m//g' | tail -30
+grep -aE "emkay-home[a-z-]*(\[[0-9]+\])?: " "$WORK/journal.log" | grep -aE "MB left|free for|putting|answers|ready" 
