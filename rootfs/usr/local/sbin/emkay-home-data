@@ -1,0 +1,37 @@
+#!/bin/bash
+# What is yours, apart from the system: the data partition.
+#
+# The image holds side A. At the first start this makes side B and the data
+# partition in the rest of the disk (a disk too small for a second side gets
+# only the data, and can't be updated), and at every start it puts Docker's
+# volumes on it: the paired Emkays, the certificate, the password, the settings,
+# downloaded speech, music. The system, with all its containers, is replaced by
+# an update; this isn't.
+set -euo pipefail
+log() { echo "emkay-home-data: $*"; }
+# shellcheck disable=SC1091
+. /etc/emkay-home/image.conf        # SIDE_MIB
+disk="/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")"
+# by its name, on the disk this system runs from – there may be a stick with the same names
+part() { lsblk -lnpo NAME,PARTLABEL "$disk" | awk -v l="$1" '$2 == l { print $1; exit }'; }
+
+if [ -z "$(part home-data)" ]; then
+	sfdisk -q --relocate gpt-bak-std "$disk"
+	free=$(sfdisk -qF "$disk" -b -o Size | tail -1 | tr -d ' ')
+	log "first start: $((free >> 20)) MB left on $disk"
+	if [ "$free" -gt $(( (SIDE_MIB + 2048) << 20 )) ]; then
+		echo "size=${SIDE_MIB}MiB, type=linux, name=home-b" | sfdisk -q --append --no-reread --no-tell-kernel "$disk"
+	else
+		log "too small for a second side: no updates (32 GB or more for them)"
+	fi
+	echo "type=linux, name=home-data" | sfdisk -q --append --no-reread --no-tell-kernel "$disk"
+	partx -a "$disk" 2>/dev/null || partx -u "$disk"
+	udevadm settle
+	for _ in $(seq 20); do [ -n "$(part home-data)" ] && break; sleep 0.5; done
+	mkfs.ext4 -q -F -m 1 -L home-data "$(part home-data)"
+fi
+mkdir -p /data /var/lib/docker/volumes
+mountpoint -q /data || { e2fsck -p "$(part home-data)" || [ $? -le 2 ]; mount -o noatime "$(part home-data)" /data; }
+mkdir -p /data/volumes; chmod 701 /data/volumes
+mountpoint -q /var/lib/docker/volumes || mount --bind /data/volumes /var/lib/docker/volumes
+log "$(df -h --output=avail /data | tail -1 | tr -d ' ') free for what is yours"

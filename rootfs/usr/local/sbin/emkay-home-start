@@ -1,0 +1,38 @@
+#!/bin/bash
+# The house, from the containers in the image: nothing is fetched. The first
+# time, the "getting ready" page has port 80 until the house is there to take it.
+set -euo pipefail
+log() { echo "emkay-home: $*"; }
+DC="docker compose --project-directory /opt/emkay-home/compose -f /opt/emkay-home/compose/docker-compose.yml"
+UP="up -d --no-build --pull never --remove-orphans"
+STARTED=/var/lib/emkay-home/started
+info() { curl -fsS -m 5 "http://127.0.0.1:$1/api/info" > /dev/null 2>&1; }
+
+# Emkay itself, from the image; the house looks for a newer one when it can
+$DC create --no-build --pull never emkay_home
+site=/var/lib/docker/volumes/compose_emkay_site/_data
+if [ ! -e "$site/current" ]; then
+	log "putting Emkay in the house"
+	cp -a /usr/share/emkay-home/site/. "$site/"
+fi
+if [ ! -e "$STARTED" ]; then
+	# shellcheck disable=SC2086
+	$DC $UP $($DC config --services | grep -vx caddy)
+	for _ in $(seq 150); do info 8099 && break; sleep 2; done
+	systemctl stop emkay-home-page.service
+fi
+# shellcheck disable=SC2086
+$DC $UP
+for _ in $(seq 60); do info 80 && break; sleep 2; done
+info 80 || { log "the house does not answer"; exit 1; }
+mkdir -p "$(dirname "$STARTED")"; touch "$STARTED"
+log "the house answers"
+for _ in $(seq 180); do
+	if docker exec ovos_core ovos-hc -s skills > /dev/null 2>&1; then
+		log "OpenVoiceOS is ready"
+		exit 0
+	fi
+	sleep 5
+done
+log "OpenVoiceOS did not get ready"
+exit 1

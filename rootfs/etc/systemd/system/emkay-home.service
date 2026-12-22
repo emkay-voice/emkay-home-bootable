@@ -1,0 +1,16 @@
+[Unit]
+Description=Emkay Home
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/emkay-home-start
+TimeoutStartSec=infinity
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target

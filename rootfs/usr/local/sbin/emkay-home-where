@@ -1,0 +1,61 @@
+#!/bin/bash
+# Started from a USB stick in a PC with a disk inside: run from the stick, or
+# copy the house to the PC's own disk first? The page asks (it lists the disks
+# it may copy to; the answer comes back in $CHOICE). Asked once, before the disk
+# is divided, so what is copied is the image as it was written. After the copy
+# the stick is pulled out, and the PC restarts from its own disk – which isn't
+# removable, so nothing is asked there.
+set -u
+STATUS=/run/emkay-home-setup.json
+CHOICE=/run/emkay-home-choice
+log() { echo "emkay-home-where: $*"; }
+status() { printf '%s\n' "$1" > "$STATUS.new" && mv "$STATUS.new" "$STATUS"; }
+starting() { status '{"step": "starting", "failed": false}'; exit 0; }
+
+root=$(findmnt -no SOURCE /)
+stick=$(lsblk -no PKNAME "$root")
+lsblk -no PARTLABEL "/dev/$stick" | grep -qx home-data && starting     # it lives here already
+if [ "$(lsblk -dno RM "/dev/$stick" | tr -d ' ')" != 1 ] && [ "$(lsblk -dno TRAN "/dev/$stick" | tr -d ' ')" != usb ]; then
+	starting
+fi
+# disks inside the PC, big enough for two sides and what is yours, not the stick, not read-only
+disks=$(lsblk -Jbd -o NAME,SIZE,RM,RO,TRAN,TYPE,MODEL | python3 -c '
+import json, sys
+ok = [d for d in json.load(sys.stdin)["blockdevices"]
+      if d["type"] == "disk" and d["name"] != sys.argv[1] and int(d["size"]) >= 30e9
+      and not d["rm"] in (True, "1") and not d["ro"] in (True, "1") and d.get("tran") != "usb"]
+print(json.dumps([{"name": d["name"], "size": int(d["size"]), "model": (d.get("model") or "").strip()} for d in ok]))' "$stick")
+[ "$disks" != "[]" ] || starting
+rm -f "$CHOICE"
+status "{\"step\": \"choose\", \"failed\": false, \"image\": \"pc\", \"disks\": $disks}"
+log "started from /dev/$stick: asking where the house should live ($disks)"
+until [ -f "$CHOICE" ]; do sleep 2; done
+target=$(cat "$CHOICE")
+if [ -z "$target" ]; then log "staying on the stick"; starting; fi
+printf '%s' "$disks" | grep -q "\"name\": \"$target\"" || { log "$target isn't offered: staying"; starting; }
+
+status '{"step": "copying", "failed": false}'
+# the image's own size: to the end of its last partition
+end=$(partx -g -o END "/dev/$stick" | sort -n | tail -1)
+bytes=$(( (end + 1) * 512 ))
+log "copying $bytes bytes from /dev/$stick to /dev/$target"
+sync
+# nothing may change on the stick while it is copied: frozen, and read straight from it
+fsfreeze -f /
+dd if="/dev/$stick" of="/dev/$target" bs=4M count="$bytes" iflag=count_bytes,direct oflag=direct conv=fsync,sparse status=none 2> /run/emkay-home-copy.log
+rc=$?
+fsfreeze -u /
+if [ "$rc" != 0 ]; then
+	log "copying failed: $(cat /run/emkay-home-copy.log)"
+	status '{"step": "copying", "failed": true}'
+	exit 1
+fi
+# GPT keeps its second table at the end of the disk: this one ends elsewhere
+sfdisk -q --relocate gpt-bak-std "/dev/$target"
+sync
+status '{"step": "copied", "failed": false}'
+log "copied: waiting for the stick to be pulled out"
+while [ -e "/sys/block/$stick" ]; do sleep 1; done
+# the stick – and with it this system's own disk – is gone: restart straight away
+echo 1 > /proc/sys/kernel/sysrq
+echo b > /proc/sysrq-trigger

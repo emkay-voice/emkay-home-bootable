@@ -1,0 +1,13 @@
+[Unit]
+Description=Emkay Home: what is yours, on a partition of its own
+After=emkay-home-where.service
+Before=docker.service containerd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/emkay-home-data
+StandardOutput=journal+console
+
+[Install]
+WantedBy=multi-user.target
