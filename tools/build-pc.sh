@@ -20,6 +20,9 @@ WORK="$HERE/work"; OUT="$HERE/out"; MNT="$WORK/mnt"
 SIDE_MIB=12288
 [ "$(id -u)" = 0 ] || { echo "run as root" >&2; exit 1; }
 [ "$(uname -m)" = x86_64 ] || { echo "run on an x86-64 machine" >&2; exit 1; }
+# mounts of its own: a service of the build machine that starts meanwhile would
+# otherwise hold on to the disk after it is unmounted here
+[ -n "${OWN_MOUNTS:-}" ] || OWN_MOUNTS=1 exec unshare --mount --propagation private "$0" "$@"
 REF_OVERRIDE="${EMKAY_HOME_REF:-}"
 # shellcheck disable=SC1091
 . "$HERE/pins.env"
@@ -76,12 +79,14 @@ losetup -d "$BASE"; BASE=""; rm -f base.raw
 (cd "$MNT/boot/efi" && find . -type f)
 
 step "Emkay and Emkay Blocks, as the house serves them"
-site="$MNT/usr/share/emkay-home/site"; mkdir -p "$site"; chown 1000:1000 "$site"
+# (Docker doesn't see what is mounted here: in a folder of its own, then moved)
+site="$WORK/site"; rm -rf "$site"; mkdir -p "$site"; chown 1000:1000 "$site"
 docker run --rm -v "$site:/emkay-site" --entrypoint python "ghcr.io/emkay-voice/emkay-home:$TAG" -c '
 import logging; logging.basicConfig(level=logging.INFO)
 from emkay_home import site
 site.EMKAY._update_blocking(); site.BLOCKS._update_blocking()'
 du -sh "$site"
+mkdir -p "$MNT/usr/share/emkay-home"; cp -a "$site" "$MNT/usr/share/emkay-home/site"; rm -rf "$site"
 
 step "Into the image"
 cp -a --no-preserve=ownership "$HERE/rootfs/." "$MNT/"
@@ -114,8 +119,8 @@ used=$(df --output=used -m "$MNT" | tail -1)
 echo "the system takes $used MB of a side's $SIDE_MIB MB"
 [ $((used * 100 / SIDE_MIB)) -lt 85 ] || { echo "too big for a side: raise SIDE_MIB" >&2; exit 1; }
 umount -R "$MNT"
+e2fsck -fy "${LOOP}p3" || [ $? = 1 ]
 zerofree "${LOOP}p3"
-e2fsck -fy "${LOOP}p3" >/dev/null || [ $? = 1 ]
 losetup -d "$LOOP"; LOOP=""
 
 step "Pack it"
