@@ -124,7 +124,8 @@ zerofree "${LOOP}p3"
 losetup -d "$LOOP"; LOOP=""
 
 step "Pack it"
-xz -T0 -6 -f "$name"
+# (a quick one is bigger, and enough to try)
+xz -T0 "-${XZ_LEVEL:-6}" -f "$name"
 mv "$name.xz" "$OUT/"
 (cd "$OUT" && sha256sum "$name.xz" > "$name.xz.sha256")
 ls -l "$OUT"

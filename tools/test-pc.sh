@@ -33,6 +33,11 @@ if [ "$HOW" != --bios ]; then
            -drive "if=pflash,format=raw,unit=1,file=$WORK/vars.fd")
 fi
 [ -w /dev/kvm ] && MACHINE+=(-enable-kvm -cpu host)
+# what the machine writes in its log, on the serial line: a unit only this test
+# gives it (a systemd credential), so nothing of it is in the image
+b64() { printf "$1" | base64 -w0; }
+MACHINE+=(-smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.test-log.service=$(b64 '[Service]\nExecStart=/usr/bin/journalctl -b -f -n all -o short-monotonic --no-hostname -u emkay-home* -u docker -u containerd -t systemd\nStandardOutput=tty\nTTYPath=/dev/ttyS0\n')"
+          -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target=$(b64 '[Unit]\nWants=test-log.service\n')")
 qemu-system-x86_64 "${MACHINE[@]}" -m 4096 -smp 4 "${DISKS[@]}" -monitor "unix:$WORK/monitor,server,nowait" \
   -nic "user,model=virtio-net-pci,restrict=on,hostfwd=tcp::$PORT-:80" \
   -display none -serial "file:$WORK/serial.log" &
@@ -47,7 +52,7 @@ wait_for() {   # wait_for SECONDS WHAT TEST…
   done
   echo "✗ $what"; echo "--- the page"; curl -sS -m 10 -o /dev/null -w '%{http_code}, %{size_download} bytes, %{time_total}s\n' "http://127.0.0.1:$PORT/" || true
   echo "--- what the page says"; curl -sS -m 5 "http://127.0.0.1:$PORT/status" || true
-  echo; echo "--- serial"; grep -av "audit:" "$WORK/serial.log" | tail -80 | sed 's/\x1b\[[0-9;]*m//g'; return 1
+  echo; echo "--- serial"; grep -av "audit:" "$WORK/serial.log" | tail -150 | sed 's/\x1b\[[0-9;]*m//g'; return 1
 }
 status() { curl -fsS -m 5 "http://127.0.0.1:$PORT/status" 2>/dev/null; }
 step_is() { status | grep -q "\"step\": \"$1\""; }
