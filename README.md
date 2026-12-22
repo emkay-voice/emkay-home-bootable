@@ -24,13 +24,10 @@ nothing here is hosted by anyone.
 | `emkay-home-<version>-raspberry-pi.img.xz` | a **Raspberry Pi 4 or 5** – Raspberry Pi OS Lite (64-bit) |
 | `emkay-home-<version>-pc.img.xz` | an **old PC**, a mini PC or a **VM** (Proxmox, VirtualBox …) – Debian 13, BIOS and UEFI |
 
-The PC image has everything in it: Debian, Docker, OpenVoiceOS with the house's
-skills, Emkay Home and Emkay itself. It fetches nothing when it starts, and it
+Everything is in them: the system, Docker, OpenVoiceOS with the house's skills,
+Emkay Home and Emkay itself. Nothing is fetched when the machine starts, and it
 starts without internet too. Only a language's speech in the house is fetched, the
 first time you choose it.
-
-The Raspberry Pi image still fetches the house the first time it starts. It is
-being made the same way.
 
 Get them from the
 [releases](https://github.com/emkay-voice/emkay-home-bootable/releases), with
@@ -38,15 +35,15 @@ Get them from the
 
 ## Raspberry Pi
 
+You need a Raspberry Pi 4 or 5 with 4 GB of memory, and an SD card or USB SSD of
+**32 GB or more**. On a smaller one (16 GB) the house runs, but it can't be updated.
+
 1. Open [Raspberry Pi Imager](https://www.raspberrypi.com/software/), choose
    your Pi, then **Operating system → Use custom** and the
    `…-raspberry-pi.img.xz` you downloaded, and your SD card (or USB SSD).
 2. When Imager asks about **OS customisation**, set your Wi-Fi (or use a
-   cable), a user and password, and your time zone. Leave the hostname as
-   **emkay-home** – that is the address you'll open.
-   Forgot the Wi-Fi? Then the Pi opens a Wi-Fi of its own, **Emkay Home
-   setup**: join it with your phone, and its sign-in page lets you pick your
-   own Wi-Fi.
+   cable) and your time zone. Leave the hostname as **emkay-home** – that is the
+   address you'll open.
 3. Put the card in the Pi and turn it on.
 
 ## PC or VM
@@ -57,9 +54,9 @@ more**. On a smaller one (16 GB) the house runs, but it can't be updated.
 1. Write `…-pc.img.xz` with [balenaEtcher](https://etcher.balena.io/) or
    Raspberry Pi Imager (**Use custom**) – to a USB stick to run it from, or
    straight to the disk the machine will use. **Everything on it is erased.**
-2. Connect the PC to your router **with a cable** (Wi-Fi can't be set up on a
-   PC yet), and start it from the stick or disk (the boot menu is often F12, F11
-   or Esc). Secure Boot can stay on. An old PC with a BIOS works too.
+2. Connect the PC to your router with a cable (or see Wi-Fi below), and start it
+   from the stick or disk (the boot menu is often F12, F11 or Esc). Secure Boot
+   can stay on. An old PC with a BIOS works too.
 
 For a VM: give it the image as its disk (Proxmox: `qm importdisk`), 4 GB of
 memory or more, and make the disk 32 GB or more before the first start. Later is
@@ -70,12 +67,18 @@ page asks where the house should live: on the stick, or **copied to the PC's own
 disk** (everything on it is erased). After the copy, pull out the stick – the PC
 restarts from its disk by itself.
 
+## Wi-Fi
+
+No cable, and no Wi-Fi set in Imager? After a minute the machine opens a Wi-Fi of
+its own, **Emkay Home setup**. Join it with your phone, and its sign-in page lets you
+pick your own Wi-Fi. On a PC this takes a Wi-Fi card that can open a network; one that
+can't needs the cable. *This is new on a PC, and not tried on many cards yet.*
+
 ## Then
 
 On a phone or computer on the same network, open **http://emkay-home.local**.
-A page shows the house getting ready, and becomes Emkay Home when it is. On a PC
-that takes a few minutes. On a Raspberry Pi the first time takes 10 to 30, as it
-fetches OpenVoiceOS and Emkay Home. You go on from there: pair your Emkays, choose
+A page shows the house getting ready, and becomes Emkay Home when it is – a few
+minutes the first time. You go on from there: pair your Emkays, choose
 the language.
 
 If `emkay-home.local` isn't found (some Android phones and Windows PCs don't
@@ -84,65 +87,62 @@ open that instead.
 
 ## Updates
 
-**Not there yet on the PC image.** It is being built, and there will be no release
-of this image before it is in. This is how it will work:
+On the house's page, under **Updates**: *Look for a newer one*, and *Update the
+house*. Or on the machine: `sudo emkay-home-update apply`. Nothing is updated without
+you asking for it.
 
 - **The whole image is updated at once**: Debian, Docker, OpenVoiceOS, the skills
-  and Emkay Home, as they were tested together. `emkay-home update` isn't used
-  on these machines.
+  and Emkay Home, as they were tested together. The house runs while the new image
+  is fetched and written, and is away for a few minutes when it starts.
 - **There is a way back.** The disk has two sides. An update is written to the one
   that isn't in use, and started once, on trial. If the house comes up, that side is
-  the one from then on. If not, the next start is the old side again.
+  the one from then on. If not, the machine goes back to the old side by itself, with
+  the settings, skills and pairings as they were before.
 - **What is yours stays**: the paired Emkays, the certificate, the password, your
   settings, downloaded speech and your music are on a partition of their own that no
   update writes over. Skills you fetched from the store are installed again.
 - **What doesn't come along**: packages you installed on the machine yourself with
   `apt`, and Python packages from Emkay Terminal that aren't skills or plugins.
 
-On a Raspberry Pi, `emkay-home update` on the machine updates the house as before.
-
 ## Logging in on the machine
 
 You don't need to: the house is looked after from its page. If you want to anyway,
-the PC image has a user `emkay` with the password `emkay`, on the machine's own
-screen and keyboard. The first login asks you for a new one. SSH is off until you
-turn it on with `sudo systemctl enable --now ssh`. On a Raspberry Pi it is the user
-you made in Imager.
+there is a user `emkay` with the password `emkay`, on the machine's own screen and
+keyboard. The first login asks you for a new one. SSH is off until you
+turn it on with `sudo systemctl enable --now ssh`, or in Raspberry Pi Imager.
 
 ## What's inside
 
-**The PC image**
-
-- [`pins.env`](pins.env) – which Emkay Home goes in: a commit, and the containers
-  made from it.
-- [`tools/build-pc.sh`](tools/build-pc.sh) – fetches Debian's image and checks it,
-  lays out the disk, and runs [`chroot/setup.sh`](chroot/setup.sh) inside it, which
-  puts everything in.
-- [`rootfs/`](rootfs) – what is ours in the system: `emkay-home-where` (the stick, or
-  the PC's own disk?), `emkay-home-data` (makes the second side and the partition for
-  what is yours, at the first start), `emkay-home-start` (the house, from the containers
-  in the image), and GRUB's choice of side.
-- [`tools/test-pc.sh`](tools/test-pc.sh) – starts the image in QEMU with no internet:
-  with Secure Boot, with a BIOS, and from a USB stick.
-- On the machine: `/etc/emkay-home/image.conf` says which image it is, and
-  `images.txt` beside it exactly which containers. The log: `journalctl -u emkay-home`.
-
-**The Raspberry Pi image**
-
-- [`image/files/`](image/files) – a first boot that runs
-  [Emkay Home's installer](https://github.com/emkay-voice/emkay-home/blob/main/install/home.sh),
-  the setup Wi-Fi, and the "getting ready" page (the PC's too). Its log:
-  `/var/log/emkay-home-firstboot.log`.
-- [`tools/build.sh`](tools/build.sh) and [`tools/customize.py`](tools/customize.py) – put
-  it into Raspberry Pi OS' own image, without root.
+- [`pins.env`](pins.env) – what goes in: Emkay Home's commit, and the containers made
+  from it.
+- [`tools/build.sh`](tools/build.sh) – fetches Debian's or Raspberry Pi OS' image and
+  checks it, lays out the disk, and runs [`chroot/setup.sh`](chroot/setup.sh) inside it,
+  which puts everything in.
+- [`rootfs/`](rootfs) – what is ours in the system:
+  - `emkay-home-where` – started from a stick: stay there, or the PC's own disk?
+  - `emkay-home-wifi` – no network: the setup Wi-Fi.
+  - `emkay-home-data` – at the first start, the second side and the partition for what
+    is yours.
+  - `emkay-home-start` – the house, from the containers in the image.
+  - `emkay-home-update` – the updates. How one is fetched, checked and written is
+    [emkay-bootable](https://github.com/emkay-voice/emkay-bootable)'s.
+  - the "getting ready" page on port 80, until the house takes it over.
+- [`tools/test-pc.sh`](tools/test-pc.sh) – starts the PC image in QEMU with no internet:
+  with Secure Boot, with a BIOS, and from a USB stick. And updates it: once well, and
+  with two broken updates it must come back from.
+- [`tools/test-pi.sh`](tools/test-pi.sh) – starts the Raspberry Pi image in a container,
+  without a network.
+- On the machine: `/etc/emkay-home/image.conf` says which image it is, and `images.txt`
+  beside it exactly which containers. The logs: `journalctl -u emkay-home`, and
+  `/data/emkay-home/update.log`.
 
 Built and published only by [GitHub Actions](.github/workflows/build.yml).
 Build one yourself:
 
 ```sh
-sudo tools/build-pc.sh                                # -> out/emkay-home-dev-pc.img.xz
-tools/test-pc.sh out/emkay-home-dev-pc.img.xz         # or: --bios, --usb
-tools/build.sh pi                                     # -> out/emkay-home-dev-raspberry-pi.img.xz
+sudo tools/build.sh pc       # on a PC      -> out/emkay-home-dev-pc.img.xz
+sudo tools/build.sh pi       # on 64-bit Arm -> out/emkay-home-dev-raspberry-pi.img.xz
+tools/test-pc.sh out/emkay-home-dev-pc.img.xz         # or: --bios, --usb, --update
 ```
 
 ## Questions and ideas
