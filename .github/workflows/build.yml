@@ -58,7 +58,7 @@ jobs:
           EMKAY_HOME_REF: ${{ inputs.ref }}
           XZ_LEVEL: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'dev') && '6' || '1' }}
         run: |
-          sudo -E tools/build.sh ${{ matrix.kind }} ${{ steps.v.outputs.version }}
+          sudo env "GITHUB_SHA=$GITHUB_SHA" "EMKAY_HOME_REF=$EMKAY_HOME_REF" "XZ_LEVEL=$XZ_LEVEL" tools/build.sh ${{ matrix.kind }} ${{ steps.v.outputs.version }}
           sudo chown -R "$USER" out && sudo rm -rf work
       - name: Start it in a container, without a network (Raspberry Pi)
         if: matrix.kind == 'pi'
