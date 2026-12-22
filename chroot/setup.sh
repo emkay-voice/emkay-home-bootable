@@ -7,6 +7,8 @@ B=/tmp/build
 step() { echo; echo "--- $*"; }
 
 step "Debian's packages"
+# first: the initramfs is made for the disk it will start from
+printf 'LABEL=home-a / ext4 defaults,noatime 0 1\nLABEL=HOMEESP /boot/efi vfat defaults,umask=0077 0 2\n' > /etc/fstab
 # firmware for network cards is in non-free-firmware
 sed -i -E 's/^(Components: main)$/\1 non-free-firmware/' /etc/apt/sources.list.d/*.sources 2>/dev/null || true
 cat /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
@@ -20,7 +22,8 @@ apt-get install -y -q --no-install-recommends \
 systemctl disable NetworkManager-wait-online.service || true
 
 step "Docker"
-curl -fsSL https://get.docker.com | sh
+# (its script would take our VERSION for Docker's)
+curl -fsSL https://get.docker.com | env -u VERSION sh
 apt-get clean
 
 step "Emkay Home"
@@ -69,7 +72,6 @@ sed -i '/^127\.0\.1\.1/d' /etc/hosts; printf '127.0.1.1\temkay-home\n' >> /etc/h
 ln -sf /dev/null /etc/systemd/system/systemd-firstboot.service
 
 step "Starting"
-printf 'LABEL=home-a / ext4 defaults,noatime 0 1\nLABEL=HOMEESP /boot/efi vfat defaults,umask=0077 0 2\n' > /etc/fstab
 systemctl enable avahi-daemon docker containerd emkay-home-page emkay-home-where emkay-home-data emkay-home emkay-home-hostkeys
 # GRUB finds the side's own kernel by these names, whatever version it is
 ln -sf "$(basename "$(ls /boot/vmlinuz-* | sort -V | tail -1)")" /boot/vmlinuz
