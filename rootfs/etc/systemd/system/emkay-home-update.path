@@ -2,6 +2,12 @@
 [Unit]
 Description=Emkay Home: an update asked for on the house's page
 After=emkay-home-data.service
+# A path is by default up before every ordinary service, but this one waits for the
+# data partition, which one of them mounts: they would wait for each other, and
+# systemd would leave one of them out, now one, now another.
+DefaultDependencies=no
+Conflicts=shutdown.target
+Before=shutdown.target
 
 [Path]
 PathExistsGlob=/data/volumes/compose_emkay_home_requests/_data/update-*

@@ -128,6 +128,7 @@ fi
 wait_for 300 "the getting-ready page answers" page_or_house
 wait_for 600 "the house answers, without internet" house_up
 wait_for 900 "OpenVoiceOS is ready" says "OpenVoiceOS is ready"
+if says "ordering cycle"; then echo "✗ services wait for each other in a ring"; grep -a "ordering cycle" "$WORK/serial.log"; exit 1; fi
 [ "$HOW" = --bios ] || { says "Secure boot enabled" && echo "✓ Secure Boot is on"; }
 code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -L --max-redirs 0 "http://127.0.0.1:$PORT/emkay/" || true)
 echo "Emkay on the house: HTTP $code"

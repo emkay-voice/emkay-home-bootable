@@ -92,6 +92,8 @@ ln -sf /dev/null /etc/systemd/system/systemd-firstboot.service
 step "Starting"
 systemctl enable avahi-daemon docker containerd emkay-home-page emkay-home-where emkay-home-wifi emkay-home-data emkay-home \
 	emkay-home-hostkeys emkay-home-confirm emkay-home-update.path emkay-home-screen.timer
+# services that wait for each other in a ring: systemd starts anyway, without one of them
+if systemd-analyze verify --man=no multi-user.target 2>&1 | grep -i "ordering cycle"; then exit 1; fi
 if [ "$KIND" = pi ]; then
 	F=/boot/firmware
 	# the side's own root; no "resize": the first start divides the disk instead
