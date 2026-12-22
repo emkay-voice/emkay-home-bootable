@@ -1,0 +1,10 @@
+# The house's page asks for an update by leaving a file where it leaves its other requests
+[Unit]
+Description=Emkay Home: an update asked for on the house's page
+After=emkay-home-data.service
+
+[Path]
+PathExistsGlob=/data/volumes/compose_emkay_home_requests/_data/update-*
+
+[Install]
+WantedBy=multi-user.target

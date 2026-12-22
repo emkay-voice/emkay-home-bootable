@@ -1,0 +1,322 @@
+#!/usr/bin/python3
+"""emkay-home-update – a new image on the other side of the disk.
+
+    emkay-home-update [status]     this side, and the last update
+    emkay-home-update check        is there a newer image?
+    emkay-home-update apply        fetch it, write it to the other side, and start that once, on trial
+                 [--yes] [--from URL]   URL: a folder with an .update.json, instead of the releases
+    emkay-home-update confirm      (emkay-home-confirm.service) on trial: keep this side if the house
+                                   comes up, else go back
+    emkay-home-update restore      (emkay-home-data) back on the old side: what is yours as it was
+    emkay-home-update asked        (emkay-home-update.path) what the house's page asked for
+
+The image is replaced as a whole: the system, Docker, the containers. What is
+yours is on the data partition, which both sides use. A new house may change it –
+its list of skills, say – so the small part of it (not speech, music, or Emkay
+itself, which it only adds to) is copied before the trial, and put back if that
+fails. Then the old house has it as it left it.
+
+Fetching, checking and writing is emkay-bootable's emkay-update, as it is
+(pins.env); here is what is the house's own, and a PC's way of choosing a side:
+GRUB's grubenv, where a Raspberry Pi has autoboot.txt and tryboot.
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, "/usr/local/lib/emkay-home")
+import emkay_update as up  # noqa: E402
+
+CONF = up.env_file("/etc/emkay-home/image.conf")
+PC = CONF.get("IMAGE") == "pc"
+DATA = "/data/emkay-home"
+VOLUMES = "/data/volumes"
+BEFORE = f"{DATA}/before"          # what is yours, from just before the trial
+PENDING = f"{DATA}/update.pending"
+#: where the house's page asks, and is answered (its volume of requests)
+ASK = f"{VOLUMES}/compose_emkay_home_requests/_data"
+GRUBENV = "/boot/efi/emkay-home/grubenv"
+COMPOSE = "/opt/emkay-home/compose"
+DC = ["docker", "compose", "--project-directory", COMPOSE, "-f", f"{COMPOSE}/docker-compose.yml"]
+#: bigger than this and it is speech, music or Emkay itself: a new house only adds to those
+SMALL = 300 << 20
+
+up.REPO = "emkay-voice/emkay-home-bootable"
+up.DATA, up.WORK, up.LOG = DATA, f"{DATA}/update", f"{DATA}/update.log"
+up.RELEASE = {"EMKAY_BOOTABLE_VERSION": CONF.get("VERSION", "dev"), "EMKAY_BUILD": CONF.get("BUILD", ""),
+              "EMKAY_KIND": "pc" if PC else "raspberry-pi"}
+up.DISKID = CONF.get("DISKID", "")
+up.KEEP = [
+    "/etc/machine-id", "/etc/hostname", "/etc/hosts", "/etc/localtime", "/etc/timezone",
+    "/etc/default/keyboard", "/etc/default/locale", "/etc/modprobe.d/cfg80211.conf",
+    "/etc/NetworkManager/system-connections", "/var/lib/NetworkManager", "/etc/netplan",
+]
+
+
+# ------------------------------------------------------------------ telling
+_say = up.say
+
+
+def tell(state, **more):
+    """How it is, for the house's page."""
+    try:
+        os.makedirs(ASK, exist_ok=True)
+        d = {"state": state, "build": CONF.get("BUILD"), "version": CONF.get("VERSION"), "at": time.time(), **more}
+        with open(f"{ASK}/.updates.new", "w") as f:
+            json.dump(d, f)
+        os.replace(f"{ASK}/.updates.new", f"{ASK}/updates.json")
+    except OSError as e:
+        _say("could not tell the house's page:", e)
+
+
+# ------------------------------------------------------------------ which side, on a PC
+def cmdline():
+    return open("/proc/cmdline").read()
+
+
+if PC:
+    def side():
+        return "b" if "root=LABEL=home-b" in cmdline() else "a"
+
+    up.side = side
+    up.tryboot = lambda: "emkay.trial=1" in cmdline()
+
+
+def grubenv(*pairs):
+    up.run("grub-editenv", GRUBENV, "set", *pairs)
+    up.run("sync")
+
+
+def partition(label):
+    disk, _ = up.disk()
+    for line in up.out("lsblk", "-lnpo", "NAME,PARTLABEL", disk).splitlines():
+        if line.split()[1:] == [label]:
+            return line.split()[0]
+    return None
+
+
+# ------------------------------------------------------------------ what is yours
+def volumes():
+    for name in sorted(os.listdir(VOLUMES)):
+        path = os.path.join(VOLUMES, name)
+        # the requests are a letter box, not anything of yours
+        if os.path.isdir(path) and name != "compose_emkay_home_requests":
+            size = int(up.out("du", "-sbx", path).split()[0])
+            if size < SMALL:
+                yield name
+
+
+def copy_yours():
+    """With the house stopped, so nothing is half written."""
+    up.say("stopping the house, and copying what is yours")
+    up.run(*DC, "stop", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    shutil.rmtree(BEFORE, ignore_errors=True)
+    os.makedirs(BEFORE + ".new", exist_ok=True)
+    for name in volumes():
+        up.run("cp", "-a", os.path.join(VOLUMES, name), BEFORE + ".new/")
+    os.rename(BEFORE + ".new", BEFORE)
+
+
+def restore():
+    if up.tryboot() or not os.path.exists(PENDING):
+        return
+    p = json.load(open(PENDING))
+    if up.side() != p.get("from"):
+        return
+    if os.path.isdir(BEFORE):
+        for name in os.listdir(BEFORE):
+            path = os.path.join(VOLUMES, name)
+            shutil.rmtree(path, ignore_errors=True)
+            up.run("cp", "-a", os.path.join(BEFORE, name), path)
+    up.say(f"the update did not come up: back on side {up.side().upper()}, with what is yours as it was")
+    done()
+    tell("failed", tried=p.get("build"))
+
+
+def done():
+    shutil.rmtree(BEFORE, ignore_errors=True)
+    shutil.rmtree(up.WORK, ignore_errors=True)
+    if os.path.exists(PENDING):
+        os.unlink(PENDING)
+
+
+def own_env(root):
+    """What you changed in the house's .env, into the new one – not the versions, which are the image's."""
+    here, was, there = (f"{COMPOSE}/.env", f"{COMPOSE}/.env.image", f"{root}{COMPOSE}/.env")
+    was = up.env_file(was)
+    mine = {k: v for k, v in up.env_file(here).items() if was.get(k) != v and not k.endswith("_VERSION")}
+    if mine:
+        lines = [ln for ln in open(there).read().splitlines() if ln.split("=")[0] not in mine]
+        with open(there, "w") as f:
+            f.write("\n".join([*lines, "# yours, from before the update", *(f"{k}={v}" for k, v in mine.items())]) + "\n")
+
+
+_keep = up.keep_yours
+
+
+def keep_yours(new):
+    os.makedirs(f"{up.NEW}/etc/cloud", exist_ok=True)
+    _keep(new)
+    own_env(up.NEW)
+    if PC:
+        fstab = open(f"{up.NEW}/etc/fstab").read()
+        open(f"{up.NEW}/etc/fstab", "w").write(re.sub(r"LABEL=home-[ab]", f"LABEL=home-{new}", fstab))
+
+
+up.keep_yours = keep_yours
+up.save_extras = lambda: None       # the house remembers those itself (emkay-kept.json)
+
+
+# ------------------------------------------------------------------ the update
+def manifest_from(base):
+    kind = up.RELEASE["EMKAY_KIND"]
+    with urllib.request.urlopen(f"{base}/{kind}.update.json", timeout=30) as r:
+        m = json.load(r)
+    for part in ("root", "boot"):
+        m[part]["url"] = f"{base}/{m[part]['file']}"
+    return m
+
+
+def apply(yes):
+    if os.path.exists("/var/lib/emkay/no-second-side"):
+        raise SystemExit("this disk has no second side: 32 GB or more is needed for updates")
+    if os.path.exists(PENDING):
+        raise SystemExit("an update is being tried already")
+    tell("checking")
+    m = up.check()
+    if not m:
+        tell("newest")
+        return
+    if not yes and sys.stdin.isatty() and input("Write it to the other side and start it? [y/N] ").lower() not in ("y", "yes"):
+        return
+    tell("fetching", new=m.get("version"), new_build=m.get("build"))
+    up.check = lambda quiet=False: m
+    if PC:
+        apply_pc(m)
+    else:
+        # emkay-update writes both, and restarts on trial by itself: our copy just before that
+        write, run = up.write_autoboot, up.run
+
+        def before_restart(now, trial):
+            copy_yours()
+            tell("trying", new=m.get("version"), new_build=m.get("build"))
+            write(now, trial)
+        up.write_autoboot = before_restart
+        try:
+            up.apply(yes=True)
+        finally:
+            up.write_autoboot, up.run = write, run
+
+
+def apply_pc(m):
+    os.makedirs(up.WORK, exist_ok=True)
+    now, new = up.side(), up.other(up.side())
+    dev = partition(f"home-{new}")
+    size = int(up.out("blockdev", "--getsize64", dev))
+    if m["root"]["bytes"] > size:
+        raise SystemExit("the new image is bigger than a side of this disk")
+    packed = up.download(m["root"]["url"], f"{up.WORK}/{m['root']['file']}", m["root"]["sha256"], m["root"]["bytes"])
+    tell("writing", new=m.get("version"), new_build=m.get("build"))
+    up.say(f"writing the new image to side {new.upper()} ({dev})")
+    xz = subprocess.Popen(["xz", "-dc", "-T0", packed], stdout=subprocess.PIPE)
+    up.run("dd", f"of={dev}", "bs=4M", "conv=fsync", "status=none", stdin=xz.stdout)
+    if xz.wait() != 0:
+        raise SystemExit(f"unpacking the image failed – side {now.upper()} is untouched")
+    up.run("e2fsck", "-fy", dev, check=False, stdout=subprocess.DEVNULL)
+    up.run("resize2fs", dev, stdout=subprocess.DEVNULL)
+    up.run("e2label", dev, f"home-{new}")
+    os.makedirs(up.NEW, exist_ok=True)
+    up.run("mount", dev, up.NEW)
+    try:
+        up.keep_yours(new)
+    finally:
+        up.run("umount", up.NEW)
+    copy_yours()
+    with open(PENDING, "w") as f:
+        json.dump({"from": now, "to": new, "build": m.get("build"), "at": time.time()}, f)
+    tell("trying", new=m.get("version"), new_build=m.get("build"))
+    grubenv(f"trial={new}")
+    up.say(f"starting side {new.upper()} on trial")
+    up.run("systemctl", "reboot")
+
+
+def confirm():
+    if not up.tryboot():
+        return
+    s = up.side()
+    up.say(f"started side {s.upper()} on trial: waiting for the house")
+    if ready():
+        if PC:
+            grubenv(f"side={s}")
+        else:
+            up.write_autoboot(up.PARTS[s]["boot"], up.PARTS[up.other(s)]["boot"])
+        done()
+        up.say(f"the house came up: side {s.upper()} is the one now ({CONF.get('BUILD')})")
+        tell("updated")
+    else:
+        up.say("the house did not come up on the new side: going back")
+        up.run("systemctl", "reboot")
+
+
+def ready(seconds=1200):
+    """emkay-home.service has done what it does: the house answers, and OpenVoiceOS is ready."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        d = dict(ln.split("=", 1) for ln in up.out("systemctl", "show", "emkay-home.service", "-p", "ActiveState,NRestarts").splitlines())
+        if d.get("ActiveState") == "active":
+            return True
+        if int(d.get("NRestarts") or 0) >= 3:
+            return False
+        time.sleep(5)
+    return False
+
+
+def asked():
+    for what in ("check", "apply"):
+        f = f"{ASK}/update-{what}"
+        if os.path.exists(f):
+            os.unlink(f)
+            try:
+                if what == "apply":
+                    apply(True)
+                else:
+                    tell("checking")
+                    m = up.check(quiet=True)
+                    tell("new" if m else "newest", **({"new": m.get("version"), "new_build": m.get("build")} if m else {}))
+            except (Exception, SystemExit) as e:  # noqa: BLE001 - the page is told, whatever it was
+                up.say("the update stopped:", e)
+                tell("stopped", why=str(e))
+                # the house was stopped for the copy, and nothing is being tried
+                if not os.path.exists(PENDING):
+                    subprocess.run([*DC, "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main():
+    args = sys.argv[1:]
+    cmd = args[0] if args else "status"
+    if cmd == "status":
+        up.status()
+        return
+    if os.geteuid() != 0:
+        raise SystemExit("run it as root: sudo emkay-home-update " + " ".join(args))
+    if "--from" in args:
+        base = args[args.index("--from") + 1].rstrip("/")
+        up.manifest = lambda: manifest_from(base)
+    if cmd == "check":
+        up.check()
+    elif cmd == "apply":
+        apply("--yes" in args)
+    elif cmd in ("confirm", "restore", "asked"):
+        globals()[cmd]()
+    else:
+        print(__doc__)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

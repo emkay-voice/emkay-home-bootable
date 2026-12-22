@@ -1,6 +1,6 @@
 [Unit]
 Description=Emkay Home: what is yours, on a partition of its own
-After=emkay-home-where.service
+After=emkay-home-where.service emkay-home-wifi.service
 Before=docker.service containerd.service
 
 [Service]

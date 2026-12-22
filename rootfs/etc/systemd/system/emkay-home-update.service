@@ -1,0 +1,7 @@
+[Unit]
+Description=Emkay Home: do what the house's page asked for
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/emkay-home-update asked
+TimeoutStartSec=infinity

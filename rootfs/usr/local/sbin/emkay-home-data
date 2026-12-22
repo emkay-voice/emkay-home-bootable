@@ -10,28 +10,56 @@
 set -euo pipefail
 log() { echo "emkay-home-data: $*"; }
 # shellcheck disable=SC1091
-. /etc/emkay-home/image.conf        # SIDE_MIB
-disk="/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")"
-# by its name, on the disk this system runs from – there may be a stick with the same names
-part() { lsblk -lnpo NAME,PARTLABEL "$disk" | awk -v l="$1" '$2 == l { print $1; exit }'; }
+. /etc/emkay-home/image.conf        # IMAGE, SIDE_MIB
+DATA=/data
+VOLUMES=/var/lib/docker/volumes
 
-if [ -z "$(part home-data)" ]; then
+pc() {     # by their names, on the disk this system runs from – there may be a stick with the same names
+	part() { lsblk -lnpo NAME,PARTLABEL "$disk" | awk -v l="$1" '$2 == l { print $1; exit }'; }
+	[ -n "$(part home-data)" ] && return
 	sfdisk -q --relocate gpt-bak-std "$disk"
 	free=$(sfdisk -qF "$disk" | awk 'END { print int($3 / 2048) }')    # MiB, from Start End Sectors Size
 	log "first start: $free MB left on $disk"
 	if [ "$free" -gt $((SIDE_MIB + 2048)) ]; then
-		echo "size=${SIDE_MIB}MiB, type=linux, name=home-b" | sfdisk -q --append --no-reread --no-tell-kernel "$disk"
+		add "size=${SIDE_MIB}MiB, type=linux, name=home-b"
 	else
-		log "too small for a second side: no updates (32 GB or more for them)"
+		small
 	fi
-	echo "type=linux, name=home-data" | sfdisk -q --append --no-reread --no-tell-kernel "$disk"
+	add "type=linux, name=home-data"
+	made "$(part home-data)"
+}
+pi() {     # by their numbers, as emkay-bootable's (whose emkay-update writes them)
+	case "$disk" in *[0-9]) p="${disk}p" ;; *) p="$disk" ;; esac
+	part() { echo "${p}6"; }
+	[ -b "${p}6" ] && return
+	end3=$(( $(partx -g -n 3 -o END "$disk") + 1 ))
+	free=$(( ($(blockdev --getsz "$disk") - end3) / 2048 ))
+	log "first start: $free MB left on $disk"
+	add "start=$end3, type=5"
+	# p5 is there on a small disk too, so what is yours is p6 on every one
+	if [ "$free" -gt $((SIDE_MIB + 2048)) ]; then add "size=${SIDE_MIB}MiB, type=83"; else small; add "size=1MiB, type=83"; fi
+	add "type=83"
+	made "${p}6"
+}
+add() { echo "$1" | sfdisk -q --append --no-reread --no-tell-kernel "$disk"; }
+small() { log "too small for a second side: no updates (32 GB or more for them)"; mkdir -p /var/lib/emkay; touch /var/lib/emkay/no-second-side; }
+made() {
 	partx -a "$disk" 2>/dev/null || partx -u "$disk"
 	udevadm settle
-	for _ in $(seq 20); do [ -n "$(part home-data)" ] && break; sleep 0.5; done
+	for _ in $(seq 20); do [ -b "$(part home-data)" ] && break; sleep 0.5; done
 	mkfs.ext4 -q -F -m 1 -L home-data "$(part home-data)"
+}
+
+if [ "${1:-}" = divide ]; then disk=$2; "$IMAGE"; exit; fi      # for the test: this disk, and nothing more
+mkdir -p $DATA $VOLUMES
+if ! mountpoint -q $DATA; then       # (the Raspberry Pi image's test brings its own)
+	disk="/dev/$(lsblk -no PKNAME "$(findmnt -no SOURCE /)")"
+	"$IMAGE"
+	e2fsck -p "$(part home-data)" || [ $? -le 2 ]
+	mount -o noatime "$(part home-data)" $DATA
 fi
-mkdir -p /data /var/lib/docker/volumes
-mountpoint -q /data || { e2fsck -p "$(part home-data)" || [ $? -le 2 ]; mount -o noatime "$(part home-data)" /data; }
-mkdir -p /data/volumes; chmod 701 /data/volumes
-mountpoint -q /var/lib/docker/volumes || mount --bind /data/volumes /var/lib/docker/volumes
-log "$(df -h --output=avail /data | tail -1 | tr -d ' ') free for what is yours"
+mkdir -p $DATA/volumes $DATA/emkay-home; chmod 701 $DATA/volumes
+# an update that didn't come up: the house of this side gets back what it had
+/usr/local/sbin/emkay-home-update restore || log "could not put back what was there before the update"
+mountpoint -q $VOLUMES || mount --bind $DATA/volumes $VOLUMES
+log "$(df -h --output=avail $DATA | tail -1 | tr -d ' ') free for what is yours"

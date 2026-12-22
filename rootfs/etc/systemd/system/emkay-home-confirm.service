@@ -1,0 +1,13 @@
+# Started on trial after an update: if the house comes up, this side is the one
+# from now on; if not, the next start is the old side again.
+[Unit]
+Description=Emkay Home: keep this update, or go back
+After=multi-user.target emkay-home-data.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/emkay-home-update confirm
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

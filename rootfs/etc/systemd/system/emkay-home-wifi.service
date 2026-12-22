@@ -1,0 +1,14 @@
+[Unit]
+Description=Emkay Home: no network? A Wi-Fi of its own, to choose one from the phone
+After=emkay-home-where.service NetworkManager.service
+Before=emkay-home-data.service
+ConditionPathExists=!/var/lib/emkay-home/started
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/emkay-home-wifi
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=multi-user.target

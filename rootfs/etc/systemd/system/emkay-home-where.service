@@ -2,7 +2,8 @@
 Description=Emkay Home: started from a USB stick? Where should the house live?
 Wants=emkay-home-page.service
 After=emkay-home-page.service
-Before=emkay-home-data.service
+Before=emkay-home-wifi.service emkay-home-data.service
+ConditionPathExists=!/var/lib/emkay-home/started
 
 [Service]
 Type=oneshot

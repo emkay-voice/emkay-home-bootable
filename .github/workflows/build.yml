@@ -1,14 +1,14 @@
-# The ready-made Emkay Home images (emkay-voice/emkay-home#38):
+# Emkay Home's images, with everything in them:
 #   emkay-home-<version>-raspberry-pi.img.xz   Raspberry Pi 4 and 5 (Raspberry Pi OS Lite, 64-bit)
 #   emkay-home-<version>-pc.img.xz             a PC or a VM, BIOS and UEFI (Debian 13)
-# Each is the distribution's own image with Emkay Home's first boot put in
-# (tools/customize.py, no root). The PC image is booted in QEMU, and its
-# first boot must get as far as fetching Emkay Home – once from a disk, and
-# once from a USB stick that copies itself to the disk inside the PC.
+# and what updates are made of: ….root.img.xz, a Pi's ….boot.tar.xz, ….update.json.
 #
-# A v* tag publishes a release with both images and their checksums; by hand
-# (workflow_dispatch) the images can go to the "dev" pre-release instead.
-# Pull requests build and test, and keep the images as workflow artifacts.
+# Each is built on its own kind of machine, and started without internet before it
+# is published (tools/test-pc.sh, tools/test-pi.sh) – the PC's is also updated.
+#
+# A v* tag publishes a release; by hand (workflow_dispatch) the images can go to the
+# "dev" pre-release instead. Pull requests build and test, and keep the images as
+# workflow artifacts.
 name: build
 
 on:
@@ -32,55 +32,56 @@ permissions:
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        # (a pull request builds the PC's only, until the Pi's is made the same way)
-        kind: ${{ fromJSON(github.event_name == 'pull_request' && '["pc"]' || '["pi", "pc"]') }}
+        include:
+          - kind: pc
+            machine: ubuntu-latest
+          - kind: pi
+            machine: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q qemu-utils qemu-system-x86 ovmf e2fsprogs xz-utils zerofree dosfstools fdisk grub-pc-bin grub2-common
-          # QEMU may use KVM here
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm || true
+          sudo apt-get install -y -q qemu-utils e2fsprogs xz-utils zerofree dosfstools fdisk grub2-common systemd-container
+          [ ${{ matrix.kind }} = pi ] || sudo apt-get install -y -q grub-pc-bin
       - name: Version
         id: v
         run: |
           case "$GITHUB_REF" in refs/tags/v*) echo "version=${GITHUB_REF_NAME#v}" ;; *) echo "version=dev" ;; esac >> "$GITHUB_OUTPUT"
-      # everything is in the PC image: Docker, the house's containers, Emkay
-      - name: Build (PC)
-        if: matrix.kind == 'pc'
+      - name: Build
         env:
           EMKAY_HOME_REF: ${{ inputs.ref }}
           XZ_LEVEL: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'dev') && '6' || '1' }}
         run: |
-          df -h / /mnt
-          sudo -E tools/build-pc.sh ${{ steps.v.outputs.version }}
-          sudo chown -R "$USER" out && sudo rm -rf work && df -h /
-      - name: Build (Raspberry Pi)
+          sudo -E tools/build.sh ${{ matrix.kind }} ${{ steps.v.outputs.version }}
+          sudo chown -R "$USER" out && sudo rm -rf work
+      - name: Start it in a container, without a network (Raspberry Pi)
         if: matrix.kind == 'pi'
-        run: tools/build.sh ${{ matrix.kind }} ${{ steps.v.outputs.version }} ${{ inputs.ref || 'main' }}
+        run: sudo tools/test-pi.sh out/*-raspberry-pi.img.xz
       - uses: actions/upload-artifact@v4
+        if: success() || failure()
         with:
           name: ${{ matrix.kind }}
           path: out/
           compression-level: 0
 
   # the PC image, started without internet: Secure Boot on, on an old PC's BIOS, and
-  # from a USB stick that copies itself to the disk inside
+  # from a USB stick that copies itself to the disk inside – and updated, once well
+  # and twice with something broken
   start:
     needs: image
+    if: always() && !cancelled()
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        how: [secure, bios, usb]
+        how: [secure, bios, usb, update]
     steps:
       - uses: actions/checkout@v4
       - name: Tools
@@ -98,7 +99,7 @@ jobs:
 
   release:
     needs: [image, start]
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'dev'
+    if: success() && (startsWith(github.ref, 'refs/tags/v') || inputs.publish == 'dev')
     runs-on: ubuntu-latest
     permissions:
       contents: write
