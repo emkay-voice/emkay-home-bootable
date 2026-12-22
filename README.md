@@ -64,7 +64,8 @@ too late: the disk is divided then.
 
 Started from a USB stick in a PC with a disk of 32 GB or more inside? The first
 page asks where the house should live: on the stick, or **copied to the PC's own
-disk** (everything on it is erased). After the copy, pull out the stick – the PC
+disk**. Everything on that is erased, so someone must be at the PC to say yes: with four
+digits from its screen or, without a screen, a short press on its power button. After the copy, pull out the stick – the PC
 restarts from its disk by itself.
 
 ## Wi-Fi
@@ -120,6 +121,8 @@ turn it on with `sudo systemctl enable --now ssh`, or in Raspberry Pi Imager.
   which puts everything in.
 - [`rootfs/`](rootfs) – what is ours in the system:
   - `emkay-home-where` – started from a stick: stay there, or the PC's own disk?
+  - `emkay-home-in-the-room` – is someone at the PC, before its disk is erased?
+  - `emkay-home-screen` – the address and a QR code on a screen, if there is one.
   - `emkay-home-wifi` – no network: the setup Wi-Fi.
   - `emkay-home-data` – at the first start, the second side and the partition for what
     is yours.

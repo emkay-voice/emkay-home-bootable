@@ -2,7 +2,8 @@
 # Started from a USB stick in a PC with a disk inside: run from the stick, or
 # copy the house to the PC's own disk first? The page asks (it lists the disks
 # it may copy to; the answer comes back in $CHOICE). Asked once, before the disk
-# is divided, so what is copied is the image as it was written. After the copy
+# is divided, so what is copied is the image as it was written. Someone at the PC must
+# confirm it (emkay-home-in-the-room): the page can be opened by anyone in the house. After the copy
 # the stick is pulled out, and the PC restarts from its own disk – which isn't
 # removable, so nothing is asked there.
 set -u
@@ -26,13 +27,19 @@ ok = [d for d in json.load(sys.stdin)["blockdevices"]
       and not d["rm"] in (True, "1") and not d["ro"] in (True, "1") and d.get("tran") != "usb"]
 print(json.dumps([{"name": d["name"], "size": int(d["size"]), "model": (d.get("model") or "").strip()} for d in ok]))' "$stick")
 [ "$disks" != "[]" ] || starting
-rm -f "$CHOICE"
-status "{\"step\": \"choose\", \"failed\": false, \"image\": \"pc\", \"disks\": $disks}"
 log "started from /dev/$stick: asking where the house should live ($disks)"
-until [ -f "$CHOICE" ]; do sleep 2; done
-target=$(cat "$CHOICE")
-if [ -z "$target" ]; then log "staying on the stick"; starting; fi
-printf '%s' "$disks" | grep -q "\"name\": \"$target\"" || { log "$target isn't offered: staying"; starting; }
+while :; do
+	rm -f "$CHOICE"
+	status "{\"step\": \"choose\", \"failed\": false, \"disks\": $disks}"
+	until [ -f "$CHOICE" ]; do sleep 1; done
+	target=$(cat "$CHOICE")
+	if [ -z "$target" ]; then log "staying on the stick"; starting; fi
+	disk=$(python3 -c 'import json, sys
+print(json.dumps(next((d for d in json.loads(sys.argv[1]) if d["name"] == sys.argv[2]), "")))' "$disks" "$target")
+	[ "$disk" != '""' ] || continue
+	# the disk is erased: only someone at the machine can say yes
+	/usr/local/sbin/emkay-home-in-the-room "$disk" && break
+done
 
 status '{"step": "copying", "failed": false}'
 # the image's own size: to the end of its last partition

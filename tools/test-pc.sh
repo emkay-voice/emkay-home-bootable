@@ -105,6 +105,22 @@ if [ "$HOW" = --usb ]; then
   wait_for 300 "it asks where the house should live" step_is choose
   status
   curl -fsS -m 5 -X POST -H 'Content-Type: application/json' -d '{"disk": "vda"}' "http://127.0.0.1:$PORT/choose"
+  wait_for 60 "it asks if someone is at the PC" step_is confirm
+  confirm() { curl -fsS -m 5 -X POST -H 'Content-Type: application/json' -d "{\"code\": \"$1\"}" "http://127.0.0.1:$PORT/confirm"; }
+  digits() { grep -a -A2 "asks for these digits" "$WORK/serial.log" | tail -1 | tr -dc 0-9; }
+  has_digits() { [ "$(digits | wc -c)" = 4 ]; }
+  wait_for 30 "the digits are on its screen" has_digits
+  right=$(digits)
+  confirm "$(printf '%04d' $(( (10#$right + 1) % 10000 )))"
+  wait_for 30 "other digits are refused" sh -c 'curl -fsS "http://127.0.0.1:'"$PORT"'/status" | grep -q "\"wrong\": 1"'
+  # back, and once more: this time with the power button
+  confirm ""
+  wait_for 60 "and one can go back" step_is choose
+  curl -fsS -m 5 -X POST -H 'Content-Type: application/json' -d '{"disk": "vda"}' "http://127.0.0.1:$PORT/choose"
+  wait_for 60 "asked again" step_is confirm
+  sleep 3
+  python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(1); s.recv(4096); s.sendall(b"system_powerdown\n"); time.sleep(1)' "$WORK/monitor"
+  wait_for 30 "the PC's power button is a yes" sh -c 'curl -fsS "http://127.0.0.1:'"$PORT"'/status" | grep -qE "copying|copied"'
   wait_for 900 "it has copied itself to the PC's own disk" step_is copied
   python3 -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); time.sleep(1); s.recv(4096); s.sendall(b"device_del stickdev\n"); time.sleep(1)' "$WORK/monitor"
   sleep 10

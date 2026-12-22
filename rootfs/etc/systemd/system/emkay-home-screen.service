@@ -1,0 +1,6 @@
+[Unit]
+Description=Emkay Home: where the house is, on a screen if there is one
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/emkay-home-screen

@@ -20,7 +20,7 @@ cat /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
 apt-get update -q
 apt-get upgrade -y -q
 apt-get install -y -q --no-install-recommends \
-	avahi-daemon libnss-mdns openssh-server sudo curl ca-certificates fdisk dosfstools e2fsprogs xz-utils python3 \
+	avahi-daemon libnss-mdns openssh-server sudo curl ca-certificates fdisk dosfstools e2fsprogs xz-utils python3 qrencode \
 	network-manager wpasupplicant iw rfkill wireless-regdb dnsmasq-base
 if [ "$KIND" = pc ]; then
 	# the cable is systemd-networkd's, as Debian's image has it
@@ -91,7 +91,7 @@ ln -sf /dev/null /etc/systemd/system/systemd-firstboot.service
 
 step "Starting"
 systemctl enable avahi-daemon docker containerd emkay-home-page emkay-home-where emkay-home-wifi emkay-home-data emkay-home \
-	emkay-home-hostkeys emkay-home-confirm emkay-home-update.path
+	emkay-home-hostkeys emkay-home-confirm emkay-home-update.path emkay-home-screen.timer
 if [ "$KIND" = pi ]; then
 	F=/boot/firmware
 	# the side's own root; no "resize": the first start divides the disk instead
