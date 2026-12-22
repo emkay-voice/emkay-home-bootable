@@ -8,6 +8,7 @@
     emkay-home-update confirm      (emkay-home-confirm.service) on trial: keep this side if the house
                                    comes up, else go back
     emkay-home-update restore      (emkay-home-data) back on the old side: what is yours as it was
+    emkay-home-update hello        (emkay-home-start) the house is up: its page can tell of updates
     emkay-home-update asked        (emkay-home-update.path) what the house's page asked for
 
 The image is replaced as a whole: the system, Docker, the containers. What is
@@ -64,8 +65,9 @@ _say = up.say
 
 def tell(state, **more):
     """How it is, for the house's page."""
+    if not os.path.isdir(ASK):      # Docker makes it, with the owner it should have
+        return
     try:
-        os.makedirs(ASK, exist_ok=True)
         d = {"state": state, "build": CONF.get("BUILD"), "version": CONF.get("VERSION"), "at": time.time(), **more}
         with open(f"{ASK}/.updates.new", "w") as f:
             json.dump(d, f)
@@ -136,6 +138,20 @@ def restore():
     up.say(f"the update did not come up: back on side {up.side().upper()}, with what is yours as it was")
     done()
     tell("failed", tried=p.get("build"))
+
+
+def hello():
+    """(emkay-home-start) The house is up: its page can tell of updates. What the last one came to stays there."""
+    try:
+        was = json.load(open(f"{ASK}/updates.json"))
+    except (OSError, ValueError):
+        was = {}
+    if up.tryboot() and os.path.exists(PENDING):
+        return
+    if os.path.exists("/var/lib/emkay/no-second-side"):
+        tell("small")
+    elif was.get("build") != CONF.get("BUILD") or was.get("state") not in ("updated", "failed"):
+        tell("idle")
 
 
 def done():
@@ -311,7 +327,7 @@ def main():
         up.check()
     elif cmd == "apply":
         apply("--yes" in args)
-    elif cmd in ("confirm", "restore", "asked"):
+    elif cmd in ("confirm", "restore", "asked", "hello"):
         globals()[cmd]()
     else:
         print(__doc__)

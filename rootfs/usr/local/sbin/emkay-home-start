@@ -27,6 +27,7 @@ for _ in $(seq 60); do info 80 && break; sleep 2; done
 info 80 || { log "the house does not answer"; exit 1; }
 mkdir -p "$(dirname "$STARTED")"; touch "$STARTED"
 log "the house answers"
+/usr/local/sbin/emkay-home-update hello || true
 for _ in $(seq 180); do
 	if docker exec ovos_core ovos-hc -s skills > /dev/null 2>&1; then
 		log "OpenVoiceOS is ready"
