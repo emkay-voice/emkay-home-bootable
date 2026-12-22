@@ -41,14 +41,15 @@ printf '# Written when this image was built (emkay-home-bootable).\nIMAGE=%s\nVE
 	"$KIND" "$VERSION" "$BUILD" "$HOME_SHA" "$SIDE_MIB" > /etc/emkay-home/image.conf
 
 step "The house's containers"
-# Docker as it runs on the machine, only for this: it puts the images where
-# they will be found (containerd's store), with no network of its own
+# Docker as it runs on the machine, only for this, with no network of its own.
+# /etc/docker/daemon.json: its overlay2 store keeps each layer unpacked only;
+# containerd's keeps it packed too, and the image would be 900 MB bigger
 containerd > /tmp/containerd.log 2>&1 & C=$!
 for _ in $(seq 30); do [ -S /run/containerd/containerd.sock ] && break; sleep 1; done
 dockerd --containerd=/run/containerd/containerd.sock --pidfile=/run/dockerd.pid --bridge=none --iptables=false --ip6tables=false \
 	> /tmp/dockerd.log 2>&1 & P=$!
 for _ in $(seq 60); do docker info > /dev/null 2>&1 && break; sleep 1; done
-docker info > /dev/null || { tail -40 /tmp/dockerd.log /tmp/containerd.log; exit 1; }
+docker info --format '{{.Driver}} {{.DriverStatus}}' || { tail -40 /tmp/dockerd.log /tmp/containerd.log; exit 1; }
 DC="docker compose --project-directory $D/compose -f $D/compose/docker-compose.yml"
 $DC pull -q
 docker image ls
