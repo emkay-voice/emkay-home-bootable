@@ -55,7 +55,12 @@ sfdisk -q --relocate gpt-bak-std "/dev/$target"
 sync
 status '{"step": "copied", "failed": false}'
 log "copied: waiting for the stick to be pulled out"
-while [ -e "/sys/block/$stick" ]; do sleep 1; done
-# the stick – and with it this system's own disk – is gone: restart straight away
-echo 1 > /proc/sys/kernel/sysrq
-echo b > /proc/sysrq-trigger
+# with the stick goes this system's own disk, this script and every program: the
+# rest is read now, all of it (the braces), and uses nothing but bash itself
+exec 9<> <(:)
+{
+	while [ -e "/sys/block/$stick" ]; do read -r -t 1 -u 9 || true; done
+	echo 1 > /proc/sys/kernel/sysrq
+	echo b > /proc/sysrq-trigger
+	exit
+}

@@ -17,9 +17,9 @@ part() { lsblk -lnpo NAME,PARTLABEL "$disk" | awk -v l="$1" '$2 == l { print $1;
 
 if [ -z "$(part home-data)" ]; then
 	sfdisk -q --relocate gpt-bak-std "$disk"
-	free=$(sfdisk -qF "$disk" -b -o Size | tail -1 | tr -d ' ')
-	log "first start: $((free >> 20)) MB left on $disk"
-	if [ "$free" -gt $(( (SIDE_MIB + 2048) << 20 )) ]; then
+	free=$(sfdisk -qF "$disk" | awk 'END { print int($3 / 2048) }')    # MiB, from Start End Sectors Size
+	log "first start: $free MB left on $disk"
+	if [ "$free" -gt $((SIDE_MIB + 2048)) ]; then
 		echo "size=${SIDE_MIB}MiB, type=linux, name=home-b" | sfdisk -q --append --no-reread --no-tell-kernel "$disk"
 	else
 		log "too small for a second side: no updates (32 GB or more for them)"

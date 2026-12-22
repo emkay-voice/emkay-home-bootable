@@ -37,7 +37,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [pi, pc]
+        # (a pull request builds the PC's only, until the Pi's is made the same way)
+        kind: ${{ fromJSON(github.event_name == 'pull_request' && '["pc"]' || '["pi", "pc"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Tools

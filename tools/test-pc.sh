@@ -36,7 +36,7 @@ fi
 # what the machine writes in its log, on the serial line: a unit only this test
 # gives it (a systemd credential), so nothing of it is in the image
 b64() { printf "$1" | base64 -w0; }
-MACHINE+=(-smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.test-log.service=$(b64 '[Service]\nExecStart=/usr/bin/journalctl -b -f -n all -o short-monotonic --no-hostname -u emkay-home* -u docker -u containerd -t systemd\nStandardOutput=tty\nTTYPath=/dev/ttyS0\n')"
+MACHINE+=(-smbios "type=11,value=io.systemd.credential.binary:systemd.extra-unit.test-log.service=$(b64 '[Service]\nExecStart=/usr/bin/journalctl -b -f -n all -o short-monotonic --no-hostname -u emkay-home-page -u emkay-home-where -u emkay-home-data -u emkay-home -u docker\nStandardOutput=tty\nTTYPath=/dev/ttyS0\n')"
           -smbios "type=11,value=io.systemd.credential.binary:systemd.unit-dropin.multi-user.target=$(b64 '[Unit]\nWants=test-log.service\n')")
 qemu-system-x86_64 "${MACHINE[@]}" -m 4096 -smp 4 "${DISKS[@]}" -monitor "unix:$WORK/monitor,server,nowait" \
   -nic "user,model=virtio-net-pci,restrict=on,hostfwd=tcp::$PORT-:80" \
